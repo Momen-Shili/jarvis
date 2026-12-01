@@ -1,0 +1,26 @@
+# OS
+.DS_Store
+
+# Rust / Tauri
+target/
+app/src-tauri/gen/schemas/
+
+# Node / frontend
+node_modules/
+dist/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Logs and debug output
+logs/
+*.log
+debug-out/
+
+# Secrets
+.env
+.env.*
+!.env.example

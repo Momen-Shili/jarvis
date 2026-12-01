@@ -1,0 +1,26 @@
+[project]
+name = "jarvis-agent"
+version = "0.1.0"
+description = "Jarvis: personal macOS AI agent (worker process)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pyobjc-framework-Quartz>=10.3",
+    "pyobjc-framework-ApplicationServices>=10.3",
+]
+
+[project.scripts]
+jarvis = "jarvis_agent.main:main"
+jarvis-demo = "jarvis_agent.demo:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["jarvis_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
