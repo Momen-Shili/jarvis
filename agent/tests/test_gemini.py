@@ -112,7 +112,7 @@ def test_conversation_flow_and_request_fields():
     assert req1["input"][1]["mime_type"] == "image/jpeg"
     assert req1["input"][0]["text"] == "Task from the user: do it" and req1["input"][1]["type"] == "image"
     names = [t.get("name") for t in req1["tools"]]
-    assert names == [None, "get_ui_elements", "click_element", "run_applescript", "run_shell"]
+    assert names == [None, "get_ui_elements", "click_element", "open_app", "open_url", "run_applescript", "run_shell"]
 
     results = [ToolResult(t1.calls[0], screenshot=img()), ToolResult(t1.calls[1], error="boom", screenshot=img())]
     t2 = p.send_results(results)

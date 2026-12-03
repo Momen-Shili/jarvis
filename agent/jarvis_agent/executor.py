@@ -1,7 +1,7 @@
-"""Execute Gemini Computer Use *desktop* actions (and our custom functions) on the Mac.
+"""Execute desktop actions on macOS or Windows.
 
-Desktop action set (aistudio.google.com/docs/computer-use, Dec 2026), all with an
-``intent`` argument and coordinates on a 0-999 grid over the screenshot sent:
+The action set (shared by every LLM provider), each with an optional ``intent``
+argument and coordinates on a 0-999 grid over the screenshot sent:
 
     click, double_click, triple_click, middle_click, right_click,
     mouse_down, mouse_up, move           (x, y)
@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .actions import KEYCODES, MODIFIERS, Hands
+from .actions import KEY_NAMES, MODIFIER_NAMES, Hands
 from .geometry import Frame
 from .llm.base import ToolCall
 
@@ -37,12 +37,15 @@ COMPUTER_ACTIONS = {
 
 # Web/Playwright-style key names the model uses -> our key names.
 KEY_ALIASES = {
-    "meta": "cmd", "command": "cmd", "cmd": "cmd", "super": "cmd", "win": "cmd", "os": "cmd",
+    # "cmd" = the platform's shortcut modifier (Command on macOS, Ctrl on Windows);
+    # "win" = the Windows/Super key (Command on macOS).
+    "command": "cmd", "cmd": "cmd",
+    "meta": "win", "super": "win", "win": "win", "windows": "win", "os": "win", "lwin": "win",
     "control": "ctrl", "ctrl": "ctrl",
     "alt": "alt", "option": "alt", "opt": "alt",
     "shift": "shift", "fn": "fn",
     "enter": "return", "return": "return",
-    "backspace": "backspace",  # macOS "delete" key
+    "backspace": "backspace",  # the macOS "delete" key
     "delete": "forwarddelete", "del": "forwarddelete",
     "escape": "escape", "esc": "escape",
     "tab": "tab", "space": "space", " ": "space", "spacebar": "space",
@@ -57,7 +60,7 @@ def normalize_key(key: str) -> str:
     low = k.lower().replace("_", "").replace(" ", "") if len(k) > 1 else k.lower()
     if low in KEY_ALIASES:
         return KEY_ALIASES[low]
-    if low in KEYCODES or low in MODIFIERS:
+    if low in KEY_NAMES or low in MODIFIER_NAMES:
         return low
     raise ValueError(f"unknown key {key!r}")
 
@@ -142,8 +145,8 @@ def execute_computer_action(call: ToolCall, ctx: ExecContext) -> dict[str, Any]:
         if isinstance(keys, str):
             keys = keys.split("+")
         names = [normalize_key(str(k)) for k in keys]
-        mods = [k for k in names if k in MODIFIERS]
-        rest = [k for k in names if k not in MODIFIERS]
+        mods = [k for k in names if k in MODIFIER_NAMES]
+        rest = [k for k in names if k not in MODIFIER_NAMES]
         if len(rest) > 1:
             raise ActionError(f"hotkey with more than one non-modifier key: {keys}")
         h.key_combo("+".join(mods + (rest or [])))

@@ -78,6 +78,7 @@ class ToolResult:
     error: str | None = None
     screenshot: Image.Image | None = None  # screen after the action
     safety_acknowledged: bool = False
+    observation: str = ""  # text view of the screen after the action (e.g. numbered UI elements)
 
 
 class LLMProvider(ABC):
@@ -85,10 +86,14 @@ class LLMProvider(ABC):
 
     @abstractmethod
     def start(self, task: str, screenshot: Image.Image, *, system_prompt: str,
-              functions: list[FunctionSpec]) -> ModelTurn: ...
+              functions: list[FunctionSpec], observation: str = "") -> ModelTurn: ...
 
     @abstractmethod
     def send_results(self, results: list[ToolResult]) -> ModelTurn: ...
 
     def estimate_cost_usd(self, usage: Usage) -> float:
         return 0.0
+
+    # Providers that drive the screen through a numbered element list (small local
+    # models) set this; the agent loop then builds that list every step.
+    wants_observation: bool = False

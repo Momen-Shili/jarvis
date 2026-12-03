@@ -1,12 +1,15 @@
-"""`jarvis "task"`: run one task with Gemini Computer Use on this Mac.
+"""`jarvis "task"`: run one task from the terminal (macOS or Windows).
 
-    uv run jarvis "open Safari and search the weather in Tunis"
-    uv run jarvis --model gemini-4-neon --max-steps 20 "…"
+    uv run jarvis "open Notepad and write a haiku about the sea"
+    uv run jarvis --model qwen3-vl:8b --max-steps 20 "..."
+    uv run jarvis --ping            (check Ollama + the model)
+    uv run jarvis-bench             (compare your installed vision models)
 
 Ctrl-C once  -> pause after the current action (then Enter = continue, s = stop)
 Ctrl-C twice -> stop immediately; held keys/buttons are released.
+Moving the mouse yourself during a task also pauses it (human override).
 
-The IPC server for the control center replaces this entrypoint in milestone 5.
+The control center runs the agent through ``jarvis-server`` instead.
 """
 
 from __future__ import annotations
@@ -19,13 +22,11 @@ import sys
 import time
 from pathlib import Path
 
-from . import perception as P
 from .actions import Hands
-from .config import api_key, load_config
-from .graph import AgentDeps, Controller, run_task
-from .prompts import build_system_prompt
-from .steplog import TaskLog, rotate, setup_logging
-from .tools import ToolBox
+from .config import load_config
+from .graph import Controller
+from .runtime import SetupError, build_session, make_memory, make_provider, permission_problems, run_session
+from .steplog import rotate, setup_logging
 
 DIM, BOLD, RED, GREEN, YELLOW, RESET = "\033[2m", "\033[1m", "\033[31m", "\033[32m", "\033[33m", "\033[0m"
 
@@ -74,15 +75,20 @@ def make_emit():
                 print(f"      {RED}✗ {r.error}{RESET}")
         elif kind == "approval":
             print(f"      {'approved' if data['approved'] else 'declined'}")
+        elif kind == "blocked":
+            print(f"      {RED}blocked: {data['reason']}{RESET}")
+        elif kind == "human_override":
+            print(f"{YELLOW}You moved the mouse — pausing.{RESET}")
     return emit
 
 
-def ping(cfg, key: str) -> int:
-    from .llm.gemini import GeminiProvider
-
-    p = GeminiProvider(model=cfg.brain.model, api_key=key, thinking_level=cfg.brain.thinking_level,
-                       request_timeout_s=min(cfg.brain.request_timeout_s, 60), max_retries=0)
-    print(f"Pinging {cfg.brain.model}…", flush=True)
+def ping(cfg) -> int:
+    try:
+        p = make_provider(cfg)
+    except SetupError as e:
+        print(f"{RED}{e}{RESET}")
+        return 2
+    print(f"Pinging {cfg.brain.provider}:{cfg.brain.model}…", flush=True)
     t0 = time.time()
     try:
         text, usage = p.ping()
@@ -98,9 +104,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="jarvis", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("task", nargs="*", help="what Jarvis should do")
-    ap.add_argument("--ping", action="store_true", help="check API key, model and latency with one tiny request")
-    ap.add_argument("--model", help="override brain.model from config (disables fallback models)")
-    ap.add_argument("--thinking", choices=["low", "medium", "high", "xhigh", "default"])
+    ap.add_argument("--ping", action="store_true", help="check the model server and model with one tiny request")
+    ap.add_argument("--provider", choices=["ollama", "gemini"])
+    ap.add_argument("--model", help="override brain.model from config (disables Gemini fallback models)")
+    ap.add_argument("--safety", choices=["strict", "normal", "autonomous"], help="override safety.level")
+    ap.add_argument("--thinking", choices=["low", "medium", "high", "xhigh", "default"], help="Gemini only")
     ap.add_argument("--max-steps", type=int)
     ap.add_argument("--display", type=int, help="display index (see `jarvis-perceive displays`)")
     ap.add_argument("--countdown", type=float, default=3, help="seconds before starting")
@@ -112,9 +120,13 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("give a task, or use --ping")
 
     cfg = load_config(a.config)
+    if a.provider:
+        cfg.brain.provider = a.provider
     if a.model:
         cfg.brain.model = a.model
         cfg.brain.fallback_models = []
+    if a.safety:
+        cfg.safety.level = a.safety
     if a.thinking:
         cfg.brain.thinking_level = "" if a.thinking == "default" else a.thinking
     if a.max_steps:
@@ -122,39 +134,26 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(cfg.logging.dir, a.verbose)
     rotate(Path(cfg.logging.dir) / "tasks", cfg.logging.keep_days, cfg.logging.max_total_mb)
 
-    key = api_key(cfg.brain.provider)
-    if not key:
-        print(f"{RED}GEMINI_API_KEY is not set.{RESET} Create a key at https://aistudio.google.com/apikey, then:\n"
-              "  export GEMINI_API_KEY=...   (or add it to ~/.zshrc)", file=sys.stderr)
-        return 2
     if a.ping:
-        return ping(cfg, key)
-    problems = []
-    if not P.screen_recording_granted():
-        problems.append(P.SCREEN_RECORDING_HELP)
-    if not P.accessibility_granted():
-        problems.append(P.ACCESSIBILITY_HELP)
+        return ping(cfg)
+    problems = permission_problems()
     if problems:
-        print(f"{RED}Missing macOS permissions:{RESET}\n\n" + "\n\n".join(problems), file=sys.stderr)
+        print(f"{RED}Missing permissions:{RESET}\n\n" + "\n\n".join(problems), file=sys.stderr)
         return 2
 
-    from .llm.gemini import GeminiProvider
-
-    displays = P.list_displays()
-    display = displays[a.display] if a.display is not None else P.active_display(displays)
     hands = Hands(speed=cfg.hands.speed)
-    provider = GeminiProvider(
-        model=cfg.brain.model, api_key=key, thinking_level=cfg.brain.thinking_level,
-        temperature=cfg.brain.temperature, prompt_injection_detection=cfg.brain.prompt_injection_detection,
-        price_input_per_mtok=cfg.brain.price_input_per_mtok, price_output_per_mtok=cfg.brain.price_output_per_mtok,
-        image_format=cfg.brain.image_format, request_timeout_s=cfg.brain.request_timeout_s,
-        fallback_models=cfg.brain.fallback_models,
-        on_notice=lambda msg: print(f"\r\033[K{YELLOW}  {msg}{RESET}"),
-    )
-    tlog = TaskLog(cfg.logging.dir, task, thumbnail_side=cfg.logging.thumbnail_side)
-    tlog.event("config", model=cfg.brain.model, thinking=cfg.brain.thinking_level, max_steps=cfg.brain.max_steps,
-               display=display.name, display_bounds=display.bounds.__dict__)
     controller = Controller()
+    notice = lambda msg: print(f"\r\033[K{YELLOW}  {msg}{RESET}")  # noqa: E731
+    try:
+        provider = make_provider(cfg, notice)
+        if hasattr(provider, "check"):
+            provider.check()
+        session = build_session(cfg, task, confirm=cli_confirm, on_pause=cli_on_pause, emit=make_emit(),
+                                controller=controller, hands=hands, display_index=a.display,
+                                provider=provider, memory=make_memory(cfg), on_notice=notice)
+    except Exception as e:
+        print(f"{RED}{type(e).__name__}: {e}{RESET}", file=sys.stderr)
+        return 2
 
     def on_sigint(signum, frame):
         if controller.stop_requested.is_set():
@@ -171,20 +170,15 @@ def main(argv: list[str] | None = None) -> int:
 
     signal.signal(signal.SIGINT, on_sigint)
 
-    deps = AgentDeps(
-        provider=provider, hands=hands, tools=ToolBox(hands),
-        capture=lambda: P.capture(display, max_long_side=cfg.brain.screenshot_max_side),
-        confirm=cli_confirm, on_pause=cli_on_pause, log=tlog, config=cfg.brain,
-        system_prompt=build_system_prompt(display, displays), controller=controller, emit=make_emit(),
-    )
-
-    print(f"{BOLD}Jarvis{RESET} · {cfg.brain.model} · {display.name or 'display'} · max {cfg.brain.max_steps} steps")
+    d = session.display
+    print(f"{BOLD}Jarvis{RESET} · {cfg.brain.provider}:{cfg.brain.model} · {d.name or 'display'} · "
+          f"safety {cfg.safety.level} · max {cfg.brain.max_steps} steps")
     print(f"Task: {task}")
     if a.countdown > 0:
         print(f"{DIM}Starting in {a.countdown:g}s — hands off the mouse. Ctrl-C pauses, twice stops.{RESET}")
         time.sleep(a.countdown)
 
-    final = run_task(task, deps)
+    final = run_session(session)
     status = final.get("status")
     usage = final.get("usage")
     color = GREEN if status == "done" else YELLOW
@@ -192,11 +186,10 @@ def main(argv: list[str] | None = None) -> int:
     if final.get("final_text"):
         print(final["final_text"])
     if usage:
-        cost = provider.estimate_cost_usd(usage)
+        cost = session.deps.provider.estimate_cost_usd(usage)
         cost_txt = f" · ~${cost:.4f}" if cost else ""
-        print(f"{DIM}tokens in {usage.input_tokens:,} · out {usage.output_tokens:,} · "
-              f"thinking {usage.thinking_tokens:,}{cost_txt}{RESET}")
-    print(f"{DIM}log: {tlog.dir}{RESET}")
+        print(f"{DIM}tokens in {usage.input_tokens:,} · out {usage.output_tokens:,}{cost_txt}{RESET}")
+    print(f"{DIM}log: {session.tlog.dir}{RESET}")
     return 0 if status == "done" else 1
 
 

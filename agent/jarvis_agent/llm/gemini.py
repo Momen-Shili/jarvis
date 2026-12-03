@@ -220,7 +220,7 @@ class GeminiProvider(LLMProvider):
     # ---- LLMProvider ------------------------------------------------------- #
 
     def start(self, task: str, screenshot: Image.Image, *, system_prompt: str,
-              functions: list[FunctionSpec]) -> ModelTurn:
+              functions: list[FunctionSpec], observation: str = "") -> ModelTurn:
         self._system = system_prompt
         self._tools = self.tools_payload(functions)
         self._prev_id = None

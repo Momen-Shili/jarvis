@@ -23,7 +23,7 @@ from typing import Any, Callable, Protocol, TypedDict
 from langgraph.graph import END, START, StateGraph
 from PIL import Image
 
-from .actions import Cancelled, Hands
+from .actions import Cancelled, Hands, Interrupted
 from .config import BrainConfig
 from .executor import COMPUTER_ACTIONS, ActionError, ExecContext, execute_computer_action
 from .geometry import Frame
@@ -67,12 +67,18 @@ class AgentDeps:
     controller: Controller = field(default_factory=Controller)
     emit: Callable[[str, dict], None] = lambda kind, data: None
     settle_s: float = 0.6
+    # (screenshot) -> text view of the screen (numbered UI elements), for providers
+    # with ``wants_observation``. Must also refresh ``tools.state["ax_tree"]``.
+    observe_screen: Callable[[Any], str] | None = None
+    # Extra safety gate: (call, shot) -> None | ("ask", reason) | ("block", reason).
+    policy: Callable[[ToolCall, Any], tuple[str, str] | None] | None = None
 
 
 class AgentState(TypedDict, total=False):
     task: str
     step: int
     shot: Any
+    observation: str
     turn: ModelTurn | None
     results: list[ToolResult]
     status: str  # running | done | stopped | max_steps | blocked | denied | error
@@ -117,7 +123,7 @@ def _wait_interruptibly(fn: Callable[[], ModelTurn], deps: "AgentDeps", step: in
 
 
 def _call_summary(c: ToolCall) -> dict:
-    args = {k: v for k, v in c.args.items() if k not in ("intent", "safety_decision")}
+    args = {k: v for k, v in c.args.items() if k not in ("intent", "safety_decision", "_blocked_reason")}
     return {"id": c.id, "name": c.name, "args": args, "intent": c.intent,
             "safety": c.safety.__dict__ if c.safety else None}
 
@@ -132,10 +138,19 @@ def build_graph(deps: AgentDeps):
         deps.log.event("observe", step=step, thumbnail=thumb, frame=shot.frame.__dict__.copy()
                        if hasattr(shot.frame, "__dict__") else str(shot.frame))
         results = state.get("results") or []
+        observation = ""
+        if deps.observe_screen is not None and getattr(deps.provider, "wants_observation", False):
+            try:
+                observation = deps.observe_screen(shot)
+            except Exception as e:  # never fatal: the model still has the screenshot
+                log.warning("observe_screen failed: %s", e)
+                observation = f"(UI element list unavailable: {type(e).__name__}: {e})"
+            deps.log.event("observation", step=step, chars=len(observation))
         if results:
             results[-1].screenshot = shot.image
+            results[-1].observation = observation
         deps.emit("observe", {"step": step, "image": shot.image})
-        return {"shot": shot, "results": results}
+        return {"shot": shot, "results": results, "observation": observation}
 
     def verify(state: AgentState) -> dict:
         if deps.controller.stop_requested.is_set():
@@ -147,6 +162,12 @@ def build_graph(deps: AgentDeps):
             deps.emit("paused", {})
             answer = deps.on_pause()
             deps.controller.pause_requested.clear()
+            # Whatever the user did with the mouse while paused is not an override.
+            deps.hands.interrupt.clear()
+            try:
+                deps.hands.expected_cursor = deps.hands.position()
+            except Exception:
+                pass
             deps.log.event("resumed" if answer == "continue" else "stopped_by_user", step=state.get("step", 0))
             if answer != "continue":
                 return {"status": "stopped"}
@@ -156,8 +177,9 @@ def build_graph(deps: AgentDeps):
         step = state.get("step", 0) + 1
         t0 = time.time()
         if state.get("turn") is None:
+            kw = {"observation": state.get("observation", "")} if getattr(deps.provider, "wants_observation", False) else {}
             call = lambda: deps.provider.start(state["task"], state["shot"].image,  # noqa: E731
-                                               system_prompt=deps.system_prompt, functions=deps.tools.specs)
+                                               system_prompt=deps.system_prompt, functions=deps.tools.specs, **kw)
         else:
             results = state.get("results") or []
             call = lambda: deps.provider.send_results(results)  # noqa: E731
@@ -190,9 +212,18 @@ def build_graph(deps: AgentDeps):
                 deps.log.event("blocked", step=state["step"], call=_call_summary(c))
                 return {"status": "blocked", "final_text": f"Blocked by safety check: {c.safety.explanation}"}
             reason = None
+            verdict = deps.policy(c, state.get("shot")) if deps.policy else None
+            if verdict and verdict[0] == "block":
+                deps.log.event("blocked", step=state["step"], call=_call_summary(c), reason=verdict[1])
+                deps.emit("blocked", {"call": c, "reason": verdict[1]})
+                approvals[c.id] = False
+                c.args["_blocked_reason"] = verdict[1]
+                continue
             if c.safety and c.safety.needs_confirmation:
                 reason = f"Model safety check: {c.safety.explanation or 'confirmation required'}"
-            elif c.name in NEEDS_APPROVAL:
+            elif verdict and verdict[0] == "ask":
+                reason = verdict[1]
+            elif deps.policy is None and c.name in NEEDS_APPROVAL:
                 reason = f"{c.name} always needs your approval"
             if reason is None:
                 continue
@@ -220,7 +251,10 @@ def build_graph(deps: AgentDeps):
             res = ToolResult(call=c, safety_acknowledged=bool(c.safety and c.safety.needs_confirmation))
             deps.emit("action", {"step": state["step"], "call": c})
             try:
-                if approvals.get(c.id) is False:
+                if "_blocked_reason" in c.args:
+                    res.error = (f"Blocked by the user's safety rules: {c.args['_blocked_reason']}. "
+                                 "Do not retry it; choose another way or finish and explain.")
+                elif approvals.get(c.id) is False:
                     res.error = "The user declined this action. Do not retry it; choose another way or finish."
                 elif c.name in COMPUTER_ACTIONS:
                     res.output = execute_computer_action(c, ctx)
@@ -228,6 +262,13 @@ def build_graph(deps: AgentDeps):
                     res.output = deps.tools.run(c)
                 else:
                     res.error = f"unknown function {c.name!r}"
+            except Interrupted:
+                # Human override: stop acting, pause, and let the user decide (verify node).
+                status = "interrupted"
+                res.error = "The user took over the mouse/keyboard; the task was paused."
+                deps.controller.pause()
+                deps.hands.interrupt.clear()
+                deps.emit("human_override", {"step": state["step"]})
             except Cancelled:
                 status = "stopped"
                 res.error = "stopped by user"
@@ -240,9 +281,12 @@ def build_graph(deps: AgentDeps):
                            output=res.output, error=res.error)
             deps.emit("action_result", {"step": state["step"], "result": res})
             results.append(res)
-            if status == "stopped":
+            if status in ("stopped", "interrupted"):
                 break
         deps.hands.release_all()
+        if status == "interrupted":
+            deps.log.event("human_override", step=state["step"])
+            status = "running"  # observe -> verify pauses and asks the user
         if status == "running":
             time.sleep(deps.settle_s)  # let the UI settle before the next screenshot
         return {"results": results, "status": status}

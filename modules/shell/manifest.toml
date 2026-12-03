@@ -1,0 +1,14 @@
+id = "shell"
+name = "Shell commands"
+description = "Run zsh (macOS) or PowerShell (Windows) commands. Commands outside the allowlist always need your approval; destructive ones are blocked."
+version = "1.0.0"
+default_enabled = true
+platforms = ["macos", "windows"]
+tools = ["run_shell"]
+
+[[settings]]
+key = "allowlist"
+type = "list"
+label = "Commands that run without asking"
+help = "First word of each command, e.g. ls, open, Get-ChildItem. Empty = built-in safe list."
+default = []

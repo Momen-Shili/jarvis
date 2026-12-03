@@ -1,0 +1,15 @@
+id = "human-override"
+name = "Human override"
+description = "Pause the task as soon as you move the mouse yourself, then ask whether to continue."
+version = "1.0.0"
+default_enabled = true
+platforms = ["macos", "windows"]
+tools = []
+
+[[settings]]
+key = "threshold_px"
+type = "int"
+label = "Mouse movement that counts as taking over (pixels)"
+default = 12
+min = 4
+max = 100

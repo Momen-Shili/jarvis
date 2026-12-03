@@ -1,0 +1,7 @@
+id = "applescript"
+name = "AppleScript"
+description = "Drive scriptable macOS apps with AppleScript. Every script needs your approval unless the safety level is autonomous."
+version = "1.0.0"
+default_enabled = true
+platforms = ["macos"]
+tools = ["run_applescript"]

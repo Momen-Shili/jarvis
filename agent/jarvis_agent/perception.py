@@ -1,5 +1,8 @@
 """Screen perception: displays, permissions, screenshots (multi-monitor, Retina-correct).
 
+Windows: displays, windows and capture come from ``platform/windows.py`` (mss);
+there are no permissions to grant. The rest of this docstring is about macOS.
+
 Capture uses ``CGWindowListCreateImage`` (deprecated since macOS 14 but still
 working on macOS 26, ~90 ms for a Retina display) and falls back to the
 ``screencapture`` CLI. ScreenCaptureKit can replace both later without changing
@@ -23,6 +26,7 @@ from dataclasses import dataclass, field
 from PIL import Image
 
 from .geometry import Display, Frame, Rect, display_at, fit_size, nearest_display
+from .platform import IS_WINDOWS
 
 log = logging.getLogger("jarvis.perception")
 
@@ -52,6 +56,8 @@ SETTINGS_URLS = {
 
 
 def screen_recording_granted(request: bool = False) -> bool:
+    if IS_WINDOWS:
+        return True
     import Quartz
 
     if Quartz.CGPreflightScreenCaptureAccess():
@@ -62,6 +68,8 @@ def screen_recording_granted(request: bool = False) -> bool:
 
 
 def accessibility_granted(request: bool = False) -> bool:
+    if IS_WINDOWS:
+        return True
     import ApplicationServices as AS
 
     if request:
@@ -70,6 +78,8 @@ def accessibility_granted(request: bool = False) -> bool:
 
 
 def open_settings_pane(which: str) -> None:
+    if IS_WINDOWS:
+        return
     subprocess.run(["open", SETTINGS_URLS[which]], check=False)
 
 
@@ -93,6 +103,10 @@ def warn_if_no_screen_recording() -> bool:
 
 def list_displays() -> list[Display]:
     """Active displays, main first. Bounds in global points (may be negative)."""
+    if IS_WINDOWS:
+        from .platform import windows as w32
+
+        return w32.list_displays()
     import AppKit
     import Quartz as Q
 
@@ -125,6 +139,10 @@ def list_displays() -> list[Display]:
 
 
 def cursor_position() -> tuple[float, float]:
+    if IS_WINDOWS:
+        from .platform import windows as w32
+
+        return w32.cursor_position()
     import Quartz as Q
 
     p = Q.CGEventGetLocation(Q.CGEventCreate(None))
@@ -160,6 +178,14 @@ class WindowInfo:
 
 def window_list(pid: int | None = None, include_system: bool = False) -> list[WindowInfo]:
     """On-screen windows front-to-back from the window server. Needs no Accessibility."""
+    if IS_WINDOWS:
+        from .platform import windows as w32
+
+        return [
+            WindowInfo(id=h, owner=w32.process_name(p), pid=p, title=t, bounds=r, layer=0)
+            for h, t, p, r in w32.top_windows()
+            if pid is None or p == pid
+        ]
     import Quartz as Q
 
     opts = Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements
@@ -302,9 +328,15 @@ def capture(
                 display = displays[display]
             region = display.bounds
 
-    method = "cg"
-    img = _capture_cg(region)
-    if img is None:
+    if IS_WINDOWS:
+        from .platform import windows as w32
+
+        method = "mss"
+        img = w32.capture_region(region)
+    else:
+        method = "cg"
+        img = _capture_cg(region)
+    if img is None and not IS_WINDOWS:
         method = "screencapture"
         img = _capture_cli(region)
     if img is None:

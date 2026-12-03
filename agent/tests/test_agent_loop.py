@@ -75,14 +75,14 @@ def test_type_with_enter_and_hotkey():
     c, be = ctx()
     execute_computer_action(call("type", text="hi", press_enter=True), c)
     chars = [e[1] for e in be.events if e[0] == "char" and e[2]]
-    assert chars == ["h", "i"] and ("key", 36, True, 0) in be.events
+    assert chars == ["h", "i"] and ("key", "return", True, frozenset()) in be.events
     be.events.clear()
     execute_computer_action(call("hotkey", keys=["Meta", "Shift", "t"]), c)
-    assert [e[1:3] for e in be.events][:3] == [(55, True), (56, True), (17, True)]
+    assert [e[1:3] for e in be.events][:3] == [("win", True), ("shift", True), ("t", True)]
 
 
 @pytest.mark.parametrize("key,expected", [
-    ("Enter", "return"), ("Meta", "cmd"), ("Control", "ctrl"), ("ArrowLeft", "left"),
+    ("Enter", "return"), ("Meta", "win"), ("Cmd", "cmd"), ("Control", "ctrl"), ("ArrowLeft", "left"),
     ("Backspace", "backspace"), ("Delete", "forwarddelete"), ("Escape", "escape"), ("a", "a"),
     ("Page_Down", "pagedown"),
 ])
@@ -93,7 +93,7 @@ def test_key_names(key, expected):
 def test_press_key_combo_string_and_symbol():
     c, be = ctx()
     execute_computer_action(call("press_key", key="Meta+a"), c)
-    assert (55, True) in [e[1:3] for e in be.events]
+    assert ("win", True) in [e[1:3] for e in be.events]
     be.events.clear()
     execute_computer_action(call("press_key", key="@"), c)
     assert be.events[0] == ("char", "@", True)
@@ -327,3 +327,42 @@ def test_model_error_ends_task_with_error(tmp_path):
     deps, _ = deps_for(Broken([]), tmp_path)
     final = run_task("t", deps)
     assert final["status"] == "error" and "API key not valid" in final["final_text"]
+
+
+# ---- local model end to end ------------------------------------------------ #
+
+
+def test_ollama_loop_with_elements_and_safety(tmp_path):
+    """Real graph + OllamaProvider (fake HTTP) + element observer + safety policy."""
+    from jarvis_agent.accessibility import AppTree, UIElement
+    from jarvis_agent.config import SafetyConfig
+    from jarvis_agent.llm.ollama import OllamaProvider
+    from jarvis_agent.observation import make_observer
+    from jarvis_agent.safety import Context, SafetyPolicy
+    from test_ollama import FakeOllama, reply
+
+    save = UIElement(id=9, role="AXButton", title="Save", frame=Rect(-1000, 0, 100, 40))
+    send = UIElement(id=10, role="AXButton", title="Send", frame=Rect(-800, 0, 100, 40))
+    tree = AppTree("Mail", "", 1, [UIElement(id=1, role="AXWindow", frame=REGION, children=[save, send])])
+    fake = FakeOllama([
+        reply([{"name": "click_element", "element_id": 9}], thought="Save first"),
+        reply([{"name": "click_element", "element_id": 10}], thought="Now send"),
+        reply([{"name": "shell", "text": "rm -rf ~"}], thought="clean up"),
+        reply(done=True, answer="Saved; sending was declined."),
+    ])
+    provider = OllamaProvider(transport=fake)
+    asked = []
+    deps, be = deps_for(provider, tmp_path, confirm=lambda q, d: asked.append(q) or False)
+    deps.observe_screen = make_observer(deps.tools.state, lambda: "grid", tree_fn=lambda: tree)
+    deps.policy = SafetyPolicy(SafetyConfig(), lambda shot: Context(app="Mail", tree=deps.tools.state.get("ax_tree"),
+                                                                   frame=shot.frame if shot else None))
+    final = run_task("save and send the draft", deps)
+    assert final["status"] == "done" and "declined" in final["final_text"]
+    chats = fake.chats()
+    assert '#9 Button "Save"' in chats[0]["messages"][1]["content"]
+    downs = [e for e in be.events if e[:2] == ("mouse", "down")]
+    assert len(downs) == 1 and downs[0][2] == -950  # only Save was clicked (centre of its frame)
+    assert len(asked) == 1 and "message" in asked[0]  # Send needed a yes, and was declined
+    last = chats[3]["messages"][-1]["content"]
+    assert "Blocked by the user's safety rules" in last and "dangerous command" in last
+    assert "declined" in chats[2]["messages"][-1]["content"]

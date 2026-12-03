@@ -1,0 +1,7 @@
+id = "apps"
+name = "Apps & websites"
+description = "Lets Jarvis open applications and web pages directly (open_app, open_url) instead of hunting through menus."
+version = "1.0.0"
+default_enabled = true
+platforms = ["macos", "windows"]
+tools = ["open_app", "open_url"]
