@@ -24,7 +24,7 @@ brew install uv rustup && rustup default stable
 Homebrew's rustup is keg-only, so add it to your PATH:
 `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`.
 
-## Status: milestone 1 — scaffold + cursor demo
+## Milestone 1 — scaffold + cursor demo
 
 ### Python agent
 
@@ -62,6 +62,53 @@ npm run tauri build -- --bundles app      # → src-tauri/target/release/bundle/
 (cd src-tauri && cargo test)
 ```
 
+## Milestone 2 — perception
+
+```bash
+cd agent
+uv run jarvis-perceive permissions [--request] [--open]   # Screen Recording + Accessibility
+uv run jarvis-perceive displays                           # every display: points, pixels, scale
+uv run jarvis-perceive screenshot [--display N | --all-displays] [--max-side 1440] [--open]
+uv run jarvis-perceive ax [--app TextEdit] [--actionable] [--menubar] [--json]
+uv run jarvis-perceive overlay [--app TextEdit] [--delay 3] [--max-side 1440] [--windows] [--open]
+```
+
+`overlay` captures the screen, draws every accessibility frame (green = clickable,
+blue = text input, grey = static, yellow = windows / display borders), the
+cursor (red crosshair) and a header with the mapping in use. It saves a PNG and
+JSON to `~/Library/Logs/Jarvis/debug/`. If the mapping is exact, every box hugs
+its control, at native resolution or downscaled. Use `--delay 3` to switch to
+the app you want to inspect, or pass `--app`. Without Accessibility it falls
+back to window frames from the window server.
+
+Modules:
+
+- `geometry.py`: pure coordinate math. Global points (CGEvent/AX space,
+  negative on displays left of or above the main one) ↔ physical pixels per
+  display (Retina, per-axis scale) ↔ screenshot image pixels (after downscale)
+  ↔ the model's normalized grid (0–1000).
+- `perception.py`: display list, permission checks, capture of one display,
+  a region or the whole desktop (`CGWindowListCreateImage`, falling back to
+  `screencapture`), window list.
+- `accessibility.py`: AX tree of any app (windows, or top-level children for
+  window-less apps like the Dock), with role, title, value, frame, enabled and
+  focused. Password fields are never read. Long text is truncated.
+- `actions.py`: now clamps cursor targets to the nearest real display, so it
+  works with secondary monitors at negative coordinates and never aims into
+  gaps between monitors.
+
+### Permissions
+
+| Permission | Needed for | If missing |
+|---|---|---|
+| Screen Recording | screenshots | the image shows only wallpaper + menu bar; Jarvis warns loudly |
+| Accessibility | AX tree, mouse/keyboard | clear error; `overlay` falls back to window frames |
+
+In dev, grant these to your terminal app; in release, to Jarvis.app. On
+macOS 15+, apps using the legacy capture API also get a periodic system prompt
+("…requesting to bypass the system private window picker…"), which you confirm
+yourself. Moving to ScreenCaptureKit later doesn't change the `Screenshot` API.
+
 ## Shared paths
 
 | What | Where |
@@ -70,3 +117,4 @@ npm run tauri build -- --bundles app      # → src-tauri/target/release/bundle/
 | IPC socket | `~/Library/Application Support/Jarvis/jarvis.sock` (0600) |
 | memory | `~/Library/Application Support/Jarvis/memory.db` |
 | logs | `~/Library/Logs/Jarvis/` |
+| debug overlays | `~/Library/Logs/Jarvis/debug/` |

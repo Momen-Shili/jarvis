@@ -3,6 +3,7 @@ import random
 
 import pytest
 
+from jarvis_agent.geometry import Rect
 from jarvis_agent.actions import (
     Cancelled,
     Hands,
@@ -15,16 +16,16 @@ from jarvis_agent.actions import (
 
 
 class FakeBackend:
-    def __init__(self, pos=(100.0, 100.0), bounds=(0, 0, 1919, 1079)):
+    def __init__(self, pos=(100.0, 100.0), rects=None):
         self.pos = pos
-        self.bounds = bounds
+        self.rects = rects or [Rect(0, 0, 1920, 1080)]
         self.events = []
 
     def cursor_position(self):
         return self.pos
 
-    def screen_bounds(self):
-        return self.bounds
+    def display_rects(self):
+        return self.rects
 
     def mouse(self, kind, x, y, button, clicks):
         if kind in ("move", "drag"):
@@ -201,3 +202,20 @@ def test_scroll_total_preserved():
     hands, be = make_hands()
     hands.scroll(dy=-333)
     assert sum(e[2] for e in be.events) == -333
+
+
+def test_move_onto_secondary_display_with_negative_coords():
+    # secondary display to the left of and above the main one
+    rects = [Rect(0, 0, 1470, 956), Rect(-1920, -300, 1920, 1080)]
+    hands, be = make_hands(rects=rects)
+    hands.move_to(-1500, -200)
+    assert be.pos == (-1500, -200)
+    # every intermediate sample stays on some display
+    assert all(any(r.contains(e[2], e[3]) for r in rects) for e in be.events)
+
+
+def test_target_in_gap_between_displays_snaps_to_nearest():
+    rects = [Rect(0, 0, 1470, 956), Rect(-1920, -300, 1920, 1080)]
+    hands, be = make_hands(rects=rects)
+    hands.move_to(-100, 900)  # below the left monitor, left of the main one
+    assert be.pos == (0, 900)

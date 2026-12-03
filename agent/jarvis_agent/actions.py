@@ -25,6 +25,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Iterable, Protocol, Sequence
 
+from .geometry import Rect, clamp_to_displays
+
 JARVIS_EVENT_TAG = 0x4A41_5256  # "JARV"
 
 Point = tuple[float, float]
@@ -184,7 +186,7 @@ MouseKind = str  # "move" | "down" | "up" | "drag"
 
 class Backend(Protocol):
     def cursor_position(self) -> Point: ...
-    def screen_bounds(self) -> tuple[float, float, float, float]: ...
+    def display_rects(self) -> list[Rect]: ...
     def mouse(self, kind: MouseKind, x: float, y: float, button: str, clicks: int) -> None: ...
     def key(self, keycode: int, down: bool, flags: int) -> None: ...
     def unicode_char(self, ch: str, down: bool) -> None: ...
@@ -209,17 +211,12 @@ class QuartzBackend:
         loc = self.Q.CGEventGetLocation(self.Q.CGEventCreate(None))
         return (float(loc.x), float(loc.y))
 
-    def screen_bounds(self) -> tuple[float, float, float, float]:
-        """Union of all active displays as (min_x, min_y, max_x, max_y)."""
+    def display_rects(self) -> list[Rect]:
+        """Every active display in global points (secondary ones may be negative)."""
         Q = self.Q
-        err, ids, count = Q.CGGetActiveDisplayList(16, None, None)
+        _, ids, count = Q.CGGetActiveDisplayList(32, None, None)
         rects = [Q.CGDisplayBounds(d) for d in ids[:count]] or [Q.CGDisplayBounds(Q.CGMainDisplayID())]
-        return (
-            min(r.origin.x for r in rects),
-            min(r.origin.y for r in rects),
-            max(r.origin.x + r.size.width for r in rects) - 1,
-            max(r.origin.y + r.size.height for r in rects) - 1,
-        )
+        return [Rect(r.origin.x, r.origin.y, r.size.width, r.size.height) for r in rects]
 
     def mouse(self, kind: MouseKind, x: float, y: float, button: str, clicks: int) -> None:
         Q = self.Q
@@ -292,6 +289,7 @@ class Hands:
         self.cancel = threading.Event()
         self._held_buttons: set[str] = set()
         self._held_keys: dict[int, int] = {}  # keycode -> flags it was pressed with
+        self._rects: list[Rect] | None = None
 
     # ---- helpers -------------------------------------------------------- #
 
@@ -315,8 +313,14 @@ class Hands:
             self.sleep(min(left, 0.02))
 
     def _clamp(self, p: Point) -> Point:
-        x0, y0, x1, y1 = self.backend.screen_bounds()
-        return (min(max(p[0], x0), x1), min(max(p[1], y0), y1))
+        """Keep targets on a real display; points in gaps between monitors snap to the nearest."""
+        if self._rects is None:
+            self._rects = self.backend.display_rects()
+        return clamp_to_displays(self._rects, p[0], p[1])
+
+    def refresh_displays(self) -> None:
+        """Call after monitors are plugged in / rearranged."""
+        self._rects = None
 
     def _jitter(self, base: float, spread: float = 0.35) -> float:
         return max(0.0, base * self.rng.uniform(1 - spread, 1 + spread))

@@ -6,11 +6,14 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "pyobjc-framework-Quartz>=10.3",
     "pyobjc-framework-ApplicationServices>=10.3",
+    "pillow>=13.0.0",
+    "pyobjc-framework-cocoa>=13.1",
 ]
 
 [project.scripts]
 jarvis = "jarvis_agent.main:main"
 jarvis-demo = "jarvis_agent.demo:main"
+jarvis-perceive = "jarvis_agent.perceive_cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
