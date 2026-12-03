@@ -220,14 +220,13 @@ class QuartzBackend:
 
     def mouse(self, kind: MouseKind, x: float, y: float, button: str, clicks: int) -> None:
         Q = self.Q
-        right = button == "right"
-        types = {
-            "move": Q.kCGEventMouseMoved,
-            "down": Q.kCGEventRightMouseDown if right else Q.kCGEventLeftMouseDown,
-            "up": Q.kCGEventRightMouseUp if right else Q.kCGEventLeftMouseUp,
-            "drag": Q.kCGEventRightMouseDragged if right else Q.kCGEventLeftMouseDragged,
+        table = {
+            "left": (Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp, Q.kCGEventLeftMouseDragged, Q.kCGMouseButtonLeft),
+            "right": (Q.kCGEventRightMouseDown, Q.kCGEventRightMouseUp, Q.kCGEventRightMouseDragged, Q.kCGMouseButtonRight),
+            "middle": (Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp, Q.kCGEventOtherMouseDragged, Q.kCGMouseButtonCenter),
         }
-        btn = Q.kCGMouseButtonRight if right else Q.kCGMouseButtonLeft
+        down, up, drag, btn = table.get(button, table["left"])
+        types = {"move": Q.kCGEventMouseMoved, "down": down, "up": up, "drag": drag}
         ev = Q.CGEventCreateMouseEvent(self.source, types[kind], (x, y), btn)
         if kind in ("down", "up"):
             Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventClickState, clicks)
@@ -422,6 +421,31 @@ class Hands:
             for code, mask in reversed(pressed):
                 flags &= ~mask
                 self._key(code, False, flags)
+
+    def _current_flags(self) -> int:
+        flags = 0
+        for name, (code, mask) in MODIFIERS.items():
+            if code in self._held_keys:
+                flags |= mask
+        return flags
+
+    def key_down(self, key: str) -> None:
+        """Hold a key (e.g. 'shift'). Held keys are released by release_all()."""
+        self._check()
+        k = key.lower()
+        if k in MODIFIERS:
+            code, mask = MODIFIERS[k]
+            self._key(code, True, self._current_flags() | mask)
+        else:
+            self._key(KEYCODES[k], True, self._current_flags())
+
+    def key_up(self, key: str) -> None:
+        k = key.lower()
+        if k in MODIFIERS:
+            code, mask = MODIFIERS[k]
+            self._key(code, False, self._current_flags() & ~mask)
+        else:
+            self._key(KEYCODES[k], False, self._current_flags())
 
     def press(self, key: str) -> None:
         self.key_combo(key)

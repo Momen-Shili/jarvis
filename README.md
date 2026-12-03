@@ -109,6 +109,66 @@ macOS 15+, apps using the legacy capture API also get a periodic system prompt
 ("…requesting to bypass the system private window picker…"), which you confirm
 yourself. Moving to ScreenCaptureKit later doesn't change the `Screenshot` API.
 
+## Milestone 3 — agent CLI with Gemini Computer Use
+
+```bash
+export GEMINI_API_KEY=...        # https://aistudio.google.com/apikey
+cd agent
+uv run jarvis "open Safari and search the weather in Tunis"
+uv run jarvis --model gemini-4-neon --thinking medium --max-steps 20 "…"
+```
+
+Ctrl-C once pauses after the current action (Enter = continue, `s` = stop).
+Ctrl-C twice stops immediately and releases any held key or mouse button.
+
+How it works:
+
+- `llm/gemini.py` uses the google-genai **Interactions API**
+  (`client.interactions.create`) with the `computer_use` tool in the
+  **desktop** environment and prompt-injection detection on. History is kept
+  server-side with `previous_interaction_id`.
+- The desktop actions (`click`, `double_click`, `triple_click`, `middle_click`,
+  `right_click`, `mouse_down/up`, `move`, `type`, `drag_and_drop`, `wait`,
+  `press_key`, `key_down/up`, `hotkey`, `take_screenshot`, `scroll`) arrive on a
+  0–999 grid. `executor.py` maps them through the screenshot's frame onto
+  real screen points and runs them with the human-like `Hands`.
+- Custom functions sit next to Computer Use: `get_ui_elements`,
+  `click_element` (click real accessibility elements by #id), `run_applescript`
+  and `run_shell`. The last two ask for your approval every time until the
+  safety layer arrives in milestone 4.
+- Each action's `intent` is printed and logged. A `safety_decision` of
+  `require_confirmation` asks you first; declining halts the task, and
+  approving sends `safety_acknowledgement` back. Blocked actions stop the task.
+- `graph.py` is the LangGraph loop: observe → verify (stop / pause /
+  max_steps) → plan → safety → act → observe …
+- `llm/base.py` is the provider interface, so other providers can be added.
+
+Config (`~/Library/Application Support/Jarvis/config.toml`, optional):
+
+```toml
+[brain]
+model = "gemini-4-hydrogen"   # or gemini-4-carbon / -argon / -neon, gemini-3.8-flash, …
+thinking_level = "low"        # low | medium | high | xhigh | "" (model default)
+max_steps = 40
+screenshot_max_side = 1440
+prompt_injection_detection = true
+price_input_per_mtok = 0.0    # USD per 1M tokens, for cost estimates
+price_output_per_mtok = 0.0
+
+[hands]
+speed = "normal"              # slow | normal | fast
+
+[logging]
+keep_days = 14
+max_total_mb = 500
+```
+
+Logs: each task gets `~/Library/Logs/Jarvis/tasks/<date>/<task_id>/` with
+`steps.jsonl` (every observation, model turn, intent, action, result, approval
+and token count) and `step-NNN.jpg` thumbnails. Old tasks are rotated by age
+and total size. The API key is redacted from every log line and is not passed
+to `run_shell`.
+
 ## Shared paths
 
 | What | Where |
