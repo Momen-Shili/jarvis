@@ -14,10 +14,25 @@
       {
         "label": "main",
         "title": "Jarvis",
-        "width": 1100,
-        "height": 720,
-        "minWidth": 800,
-        "minHeight": 520
+        "width": 1180,
+        "height": 780,
+        "minWidth": 860,
+        "minHeight": 560,
+        "url": "index.html"
+      },
+      {
+        "label": "commandbar",
+        "title": "Jarvis command bar",
+        "url": "index.html#commandbar",
+        "width": 680,
+        "height": 92,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "visible": false,
+        "skipTaskbar": true,
+        "center": true,
+        "focus": true
       }
     ],
     "security": {
@@ -26,7 +41,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
+    "targets": "all",
     "category": "Productivity",
     "icon": [
       "icons/32x32.png",

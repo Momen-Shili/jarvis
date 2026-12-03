@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from .actions import Hands, QuartzBackend, accessibility_trusted, plan_path
+from .actions import Hands, accessibility_trusted, default_backend, plan_path
 
 SENTENCE = "Hello from Jarvis. This sentence was typed one key at a time."
 
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     points = demo_points(bounds)
 
     if args.dry_run:
-        pos = QuartzBackend().cursor_position()
+        pos = default_backend().cursor_position()
         for target in points:
             path = plan_path(pos, target, speed=args.speed)
             dist = math.hypot(target[0] - pos[0], target[1] - pos[1])
