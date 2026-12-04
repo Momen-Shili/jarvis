@@ -53,6 +53,7 @@ fn timeout_for(method: &str) -> Duration {
     Duration::from_secs(match method {
         "check_brain" | "check_setup" | "voice_stop" => 180,
         "start_task" | "list_models" => 60,
+        "system_info" | "ollama_start" | "ollama_status" => 40,
         _ => 15,
     })
 }
@@ -60,6 +61,8 @@ fn timeout_for(method: &str) -> Duration {
 #[derive(Serialize)]
 struct AppInfo {
     version: &'static str,
+    developer: &'static str,
+    bundled: bool,
     os: &'static str,
     support_dir: String,
     log_dir: String,
@@ -85,6 +88,8 @@ fn app_info(state: tauri::State<'_, AppState>) -> AppInfo {
     let (bar, ptt, kill) = hotkeys(&cfg);
     AppInfo {
         version: env!("CARGO_PKG_VERSION"),
+        developer: env!("CARGO_PKG_AUTHORS"),
+        bundled: paths::is_bundled(),
         os: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "other" },
         support_dir: paths::support_dir().display().to_string(),
         log_dir: paths::log_dir().display().to_string(),

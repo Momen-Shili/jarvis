@@ -40,6 +40,8 @@ The model is set by `brain.model`. The default is `qwen3-vl:4b`; others to try a
 
 ## Running
 
+Windows users: build and run the installer (`scripts/build-windows-installer.ps1`), which sets everything up and opens a setup wizard that recommends settings for the PC. See [docs/WINDOWS.md](docs/WINDOWS.md).
+
 Requirements: [uv](https://docs.astral.sh/uv/), Rust (stable), Node 20+, and [Ollama](https://ollama.com) with a vision model.
 
 ```bash
@@ -112,3 +114,7 @@ python3 scripts/gen_protocol.py        # after editing protocol/schema.json
 ```
 
 The Windows code paths (SendInput, UI Automation, mss, the WH_KEYBOARD_LL hook) were written on macOS, then type-checked and smoke-tested with mocks. Run `jarvis-perceive overlay` on Windows first to confirm that coordinates line up.
+
+---
+
+Developed by Momen Shili.

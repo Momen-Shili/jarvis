@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { agent, api, errText, inTauri, onEvent, type AppInfo } from "./api";
 import { ApprovalBar, BrainPage, Button, HistoryPage, LivePage, MemoryPage, ModulesPage, SafetyPage, SetupPage } from "./pages";
 import { useAgent } from "./useAgent";
+import { SetupWizard } from "./wizard";
 
 const PAGES = [
   ["live", "Live"], ["history", "Timeline"], ["modules", "Modules"], ["safety", "Safety"],
@@ -18,8 +19,15 @@ function Dashboard() {
   const [v, dispatch] = useAgent();
   const [page, setPage] = useState<Page>("live");
   const [info, setInfo] = useState<AppInfo | null>(null);
-  useEffect(() => { if (inTauri) api.appInfo().then(setInfo).catch(() => {}); }, []);
+  const [wizard, setWizard] = useState(false);
+  useEffect(() => {
+    if (!inTauri) return;
+    api.appInfo().then(setInfo).catch(() => {});
+    api.configFile().then((c) => setWizard(!c?.app?.setup_done)).catch(() => {});
+  }, []);
   const active = !["idle", "offline"].includes(v.state);
+
+  if (wizard) return <SetupWizard sup={v.sup} info={info} onFinish={() => setWizard(false)} />;
 
   return (
     <div className="flex h-screen flex-col">
@@ -60,11 +68,12 @@ function Dashboard() {
           <div className="pt-4">
             <Button kind="ghost" onClick={() => api.restartAgent()}>Restart agent</Button>
           </div>
+          <p className="px-3 pt-6 text-[11px] leading-tight text-zinc-600">Jarvis {info?.version}<br />by {info?.developer || "Momen Shili"}</p>
         </nav>
         <main className="min-w-0 flex-1 overflow-y-auto p-5">
           {!inTauri && <p className="mb-4 text-amber-400">Open this UI through the Jarvis app (npm run tauri dev).</p>}
-          {v.sup && v.sup.status !== "running" && page !== "live" && (
-            <p className="mb-4 text-sm text-amber-400">The agent is {v.sup.status}. {v.sup.reason}</p>
+          {v.sup && v.sup.status !== "running" && (page !== "live" || v.sup.status === "starting") && (
+            <p className="mb-4 truncate text-sm text-amber-400" title={v.sup.reason}>The agent is {v.sup.status}. {v.sup.reason}</p>
           )}
           {page === "live" && <LivePage v={v} />}
           {page === "history" && <HistoryPage />}
@@ -72,7 +81,7 @@ function Dashboard() {
           {page === "safety" && <SafetyPage />}
           {page === "brain" && <BrainPage />}
           {page === "memory" && <MemoryPage />}
-          {page === "setup" && <SetupPage info={info} />}
+          {page === "setup" && <SetupPage info={info} onWizard={() => setWizard(true)} />}
         </main>
       </div>
     </div>

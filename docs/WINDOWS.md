@@ -1,8 +1,25 @@
 # Running Jarvis on Windows
 
-These steps are for Windows 10 or 11 with Ollama already installed. Run every command in **PowerShell**.
+## Option A: the installer (setup.exe)
 
-## 1. Tools
+1. Build it once (on Windows: `powershell -ExecutionPolicy Bypass -File scripts\build-windows-installer.ps1`, needs Rust + Node.js; or cross-compile on a Mac with `scripts/build-windows-installer-mac.sh`).
+   The result is `Jarvis_0.1.0_x64-setup.exe` (publisher: Momen Shili).
+2. Run it. It installs for the current user (no admin prompt) into `%LOCALAPPDATA%\Jarvis` and then:
+   - sets up the agent's Python with the bundled `uv.exe` (downloads Python 3.12 + packages, about 150 MB, into `%LOCALAPPDATA%\Jarvis\runtime`);
+   - offers to install Ollama with winget if it is missing.
+3. Jarvis opens a **setup wizard** on first start:
+   - **Your PC**: detects CPU, RAM, GPU (VRAM) and free disk, and recommends a model, context window, screenshot size and timeout. "Apply recommended settings" writes them to config.toml.
+   - **Ollama**: install / start it.
+   - **Model**: download the recommended Qwen3-VL model (2B / 4B / 8B) with a progress bar, or pick one already installed.
+   Re-run it any time from Setup → "Setup wizard".
+
+Uninstall from Settings → Apps. Ticking "Delete the application data" also removes settings, memory and logs.
+
+## Option B: from source
+
+The steps below are for Windows 10 or 11 with Ollama already installed. Run every command in **PowerShell**.
+
+### 1. Tools
 
 ```powershell
 winget install --id Git.Git -e
@@ -13,7 +30,7 @@ winget install --id Rustlang.Rustup -e
 
 Tauri also needs the **Microsoft C++ Build Tools**, with the "Desktop development with C++" workload, and **WebView2**. WebView2 is already present on Windows 11. Close PowerShell and open a new one so the new PATH is picked up.
 
-## 2. A vision model
+### 2. A vision model
 
 Check how much memory your GPU has: Task Manager → Performance → GPU → "Dedicated GPU memory".
 
@@ -25,7 +42,7 @@ Check how much memory your GPU has: Task Manager → Performance → GPU → "De
 
 Make sure the Ollama app is running; it shows an icon in the tray. If you pick a model other than `qwen3-vl:4b`, set it under Brain in the dashboard, or put `model = "..."` under `[brain]` in `%APPDATA%\Jarvis\config.toml`.
 
-## 3. Get Jarvis and try the agent alone
+### 3. Get Jarvis and try the agent alone
 
 ```powershell
 git clone <your repo url> jarvis
@@ -59,7 +76,7 @@ Compare the models you have installed:
 uv run jarvis-bench
 ```
 
-## 4. The control center
+### 4. The control center
 
 ```powershell
 cd ..\app

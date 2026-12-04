@@ -2,6 +2,7 @@
 name = "jarvis-agent"
 version = "0.1.0"
 description = "Jarvis: personal AI agent that operates macOS / Windows like a human (worker process)"
+authors = [{ name = "Momen Shili" }]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "pillow>=13.0.0",

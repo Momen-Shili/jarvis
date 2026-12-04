@@ -31,6 +31,11 @@ METHODS: dict[str, list[str]] = {
     'voice_start': [],
     'voice_stop': [],
     'speak': ['text'],
+    'system_info': [],
+    'ollama_status': [],
+    'ollama_start': [],
+    'ollama_install': [],
+    'pull_model': ['model'],
     'shutdown': [],
 }
 
@@ -53,6 +58,10 @@ EVENTS: dict[str, list[str]] = {
     'error': ['message', 'task_id'],
     'task_done': ['task_id', 'status', 'final_text', 'steps', 'log_dir'],
     'voice_transcript': ['text'],
+    'pull_progress': ['model', 'status', 'completed', 'total'],
+    'pull_done': ['model', 'ok', 'message'],
+    'install_log': ['message'],
+    'install_done': ['ok', 'message'],
 }
 
 
@@ -174,3 +183,29 @@ class TaskDoneEvent(TypedDict):
 class VoiceTranscriptEvent(TypedDict):
     type: str
     text: str
+
+
+class PullProgressEvent(TypedDict):
+    type: str
+    model: str
+    status: str
+    completed: int
+    total: int
+
+
+class PullDoneEvent(TypedDict):
+    type: str
+    model: str
+    ok: bool
+    message: str
+
+
+class InstallLogEvent(TypedDict):
+    type: str
+    message: str
+
+
+class InstallDoneEvent(TypedDict):
+    type: str
+    ok: bool
+    message: str

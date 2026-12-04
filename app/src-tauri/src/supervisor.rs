@@ -66,7 +66,20 @@ pub struct Supervisor {
 pub fn default_command() -> Command {
     let agent = paths::agent_dir();
     let mut cmd = Command::new(paths::uv_path());
-    cmd.args(["run", "--quiet", "--project"])
+    cmd.arg("run");
+    if paths::is_bundled() {
+        // Installed build: locked deps, no dev group, everything under runtime_dir
+        // (a uv-managed CPython is downloaded on the first start if none is there).
+        let rt = paths::runtime_dir();
+        cmd.args(["--frozen", "--no-dev"])
+            .env("UV_PROJECT_ENVIRONMENT", rt.join("agent-env"))
+            .env("UV_PYTHON_INSTALL_DIR", rt.join("python"))
+            .env("UV_CACHE_DIR", rt.join("uv-cache"))
+            .env("UV_PYTHON_PREFERENCE", "only-managed");
+    } else {
+        cmd.arg("--quiet");
+    }
+    cmd.arg("--project")
         .arg(&agent)
         .arg("jarvis-server")
         .current_dir(&agent)
@@ -171,10 +184,22 @@ impl Supervisor {
             .spawn(move || {
                 for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                     log::debug!("agent: {line}");
-                    let mut g = me.inner.lock().unwrap();
-                    g.stderr_tail.push_back(line);
-                    while g.stderr_tail.len() > STDERR_TAIL {
-                        g.stderr_tail.pop_front();
+                    let starting_info = {
+                        let mut g = me.inner.lock().unwrap();
+                        // While starting (first run: uv downloads Python and installs
+                        // packages), show progress in the dashboard.
+                        let starting = g.info.status == Status::Starting && !line.trim().is_empty();
+                        if starting {
+                            g.info.reason = line.trim().chars().take(160).collect();
+                        }
+                        g.stderr_tail.push_back(line);
+                        while g.stderr_tail.len() > STDERR_TAIL {
+                            g.stderr_tail.pop_front();
+                        }
+                        starting.then(|| g.info.clone())
+                    };
+                    if let Some(info) = starting_info {
+                        me.sink.status(&info);
                     }
                 }
             })

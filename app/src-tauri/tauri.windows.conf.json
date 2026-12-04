@@ -1,0 +1,32 @@
+{
+  "bundle": {
+    "targets": [
+      "nsis"
+    ],
+    "externalBin": [
+      "binaries/uv"
+    ],
+    "resources": {
+      "../../agent/jarvis_agent/": "agent/jarvis_agent/",
+      "../../agent/pyproject.toml": "agent/pyproject.toml",
+      "../../agent/uv.lock": "agent/uv.lock",
+      "../../agent/.python-version": "agent/.python-version",
+      "../../modules/": "modules/"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh",
+        "startMenuFolder": "Jarvis",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

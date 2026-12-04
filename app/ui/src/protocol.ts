@@ -122,6 +122,32 @@ export interface VoiceTranscriptEvent {
   text: string;
 }
 
+export interface PullProgressEvent {
+  type: "pull_progress";
+  model: string;
+  status: string;
+  completed: number;
+  total: number;
+}
+
+export interface PullDoneEvent {
+  type: "pull_done";
+  model: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface InstallLogEvent {
+  type: "install_log";
+  message: string;
+}
+
+export interface InstallDoneEvent {
+  type: "install_done";
+  ok: boolean;
+  message: string;
+}
+
 export type AgentEvent =
   | ReadyEvent
   | StateChangedEvent
@@ -139,7 +165,11 @@ export type AgentEvent =
   | NoticeEvent
   | ErrorEvent
   | TaskDoneEvent
-  | VoiceTranscriptEvent;
+  | VoiceTranscriptEvent
+  | PullProgressEvent
+  | PullDoneEvent
+  | InstallLogEvent
+  | InstallDoneEvent;
 
 export interface PingParams {
 }
@@ -283,6 +313,40 @@ export interface SpeakParams {
 export interface SpeakResult {
   ok: boolean;
 }
+export interface SystemInfoParams {
+}
+export interface SystemInfoResult {
+  hardware: Record<string, any>;
+  recommendation: Record<string, any>;
+  ollama: Record<string, any>;
+  models: Record<string, any>;
+}
+export interface OllamaStatusParams {
+}
+export interface OllamaStatusResult {
+  installed: boolean;
+  running: boolean;
+  version: string;
+  models: string[];
+  host: string;
+}
+export interface OllamaStartParams {
+}
+export interface OllamaStartResult {
+  ok: boolean;
+  message: string;
+}
+export interface OllamaInstallParams {
+}
+export interface OllamaInstallResult {
+  started: boolean;
+}
+export interface PullModelParams {
+  model: string;
+}
+export interface PullModelResult {
+  started: boolean;
+}
 export interface ShutdownParams {
 }
 export interface ShutdownResult {
@@ -313,6 +377,11 @@ export interface Methods {
   voice_start: [VoiceStartParams, VoiceStartResult];
   voice_stop: [VoiceStopParams, VoiceStopResult];
   speak: [SpeakParams, SpeakResult];
+  system_info: [SystemInfoParams, SystemInfoResult];
+  ollama_status: [OllamaStatusParams, OllamaStatusResult];
+  ollama_start: [OllamaStartParams, OllamaStartResult];
+  ollama_install: [OllamaInstallParams, OllamaInstallResult];
+  pull_model: [PullModelParams, PullModelResult];
   shutdown: [ShutdownParams, ShutdownResult];
 }
 export type MethodName = keyof Methods;

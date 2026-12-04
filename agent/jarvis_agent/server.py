@@ -84,6 +84,7 @@ class Server:
         self.mods = load_modules()
         self.recorder = None
         self.running = True
+        self._pulls: set[str] = set()
 
     # ---- output ------------------------------------------------------------ #
 
@@ -451,6 +452,59 @@ class Server:
 
         speak(text, self.cfg.voice.tts_voice)
         return {"ok": True}
+
+    # ---- setup wizard ------------------------------------------------------ #
+
+    def m_system_info(self) -> dict:
+        from . import ollama_setup
+        from .hardware import MODELS, detect, recommend
+
+        hw = detect()
+        return {"hardware": hw.to_dict(), "recommendation": recommend(hw).to_dict(),
+                "ollama": ollama_setup.status(self.cfg.brain.ollama_host), "models": MODELS}
+
+    def m_ollama_status(self) -> dict:
+        from . import ollama_setup
+
+        return ollama_setup.status(self.cfg.brain.ollama_host)
+
+    def m_ollama_start(self) -> dict:
+        from . import ollama_setup
+
+        return ollama_setup.start(self.cfg.brain.ollama_host)
+
+    def m_ollama_install(self) -> dict:
+        from . import ollama_setup
+
+        def work() -> None:
+            r = ollama_setup.install(lambda line: self.event("install_log", message=line))
+            if r["ok"]:
+                ollama_setup.start(self.cfg.brain.ollama_host)
+            self.event("install_done", ok=bool(r["ok"]), message=str(r["message"]))
+
+        threading.Thread(target=work, name="jarvis-ollama-install", daemon=True).start()
+        return {"started": True}
+
+    def m_pull_model(self, model: str) -> dict:
+        from . import ollama_setup
+
+        model = model.strip()
+        if not model or any(c.isspace() for c in model):
+            raise RpcError(-32602, "bad model name")
+        if model in self._pulls:
+            return {"started": False}
+        self._pulls.add(model)
+
+        def work() -> None:
+            try:
+                r = ollama_setup.pull(self.cfg.brain.ollama_host, model,
+                                      lambda p: self.event("pull_progress", model=model, **p))
+            finally:
+                self._pulls.discard(model)
+            self.event("pull_done", model=model, ok=bool(r["ok"]), message=str(r["message"]))
+
+        threading.Thread(target=work, name="jarvis-pull", daemon=True).start()
+        return {"started": True}
 
     def m_shutdown(self) -> dict:
         self.m_stop()

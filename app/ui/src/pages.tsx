@@ -37,7 +37,7 @@ export function Button({ children, onClick, kind = "default", disabled, title }:
   );
 }
 
-function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <button disabled={disabled} onClick={() => onChange(!on)} role="switch" aria-checked={on}
       className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40 ${on ? "bg-sky-600" : "bg-zinc-700"}`}>
@@ -58,7 +58,7 @@ function Field({ label, help, children }: { label: string; help?: string; childr
   );
 }
 
-function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): [T | null, string, () => void] {
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): [T | null, string, () => void] {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState("");
   const [n, setN] = useState(0);
@@ -71,7 +71,7 @@ function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): [T | null, str
   return [data, err, () => setN((x) => x + 1)];
 }
 
-function ErrorLine({ err }: { err: string }) {
+export function ErrorLine({ err }: { err: string }) {
   return err ? <p className="text-sm whitespace-pre-wrap text-red-400">{err}</p> : null;
 }
 
@@ -503,13 +503,13 @@ export function MemoryPage() {
 // Setup / permissions
 // ---------------------------------------------------------------------------
 
-export function SetupPage({ info }: { info: AppInfo | null }) {
+export function SetupPage({ info, onWizard }: { info: AppInfo | null; onWizard?: () => void }) {
   const [data, err, reload] = useAsync(() => agent("check_setup"));
   const [auto, setAuto] = useState<boolean | null>(null);
   useEffect(() => { api.getAutostart().then(setAuto).catch(() => setAuto(null)); }, []);
   return (
     <div className="space-y-4">
-      <Card title="Checks" right={<Button kind="ghost" onClick={reload}>Re-check</Button>}>
+      <Card title="Checks" right={<div className="flex gap-1">{onWizard && <Button kind="ghost" onClick={onWizard}>Setup wizard</Button>}<Button kind="ghost" onClick={reload}>Re-check</Button></div>}>
         {!data && !err && <p className="text-sm text-zinc-500">Checking… (includes a test call to the model)</p>}
         <ErrorLine err={err} />
         <ul className="space-y-2">
@@ -546,10 +546,14 @@ export function SetupPage({ info }: { info: AppInfo | null }) {
             <dt className="text-zinc-500">Config</dt><dd className="font-mono text-xs">{info.config_path}</dd>
             <dt className="text-zinc-500">Logs</dt><dd className="font-mono text-xs">{info.log_dir}</dd>
             <dt className="text-zinc-500">Agent</dt><dd className="font-mono text-xs">{info.agent_dir}</dd>
-            <dt className="text-zinc-500">Version</dt><dd className="text-xs">{info.version} ({info.os})</dd>
+            <dt className="text-zinc-500">Version</dt><dd className="text-xs">{info.version} ({info.os}{info.bundled ? ", installed" : ", development"})</dd>
           </dl>
         </Card>
       )}
+      <Card title="About">
+        <p className="text-sm text-zinc-300">Jarvis — a personal AI agent that uses your computer like a human.</p>
+        <p className="mt-1 text-sm text-zinc-400">Developed by <span className="text-zinc-200">{info?.developer || "Momen Shili"}</span> · © 2026</p>
+      </Card>
     </div>
   );
 }

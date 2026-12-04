@@ -49,6 +49,10 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "Momen Shili",
+    "copyright": "© 2026 Momen Shili",
+    "shortDescription": "Jarvis — personal AI agent that uses your computer like a human",
+    "longDescription": "Jarvis control center: runs a local AI agent (Ollama) that operates the mouse and keyboard, with a kill switch, safety approvals, modules and memory. Developed by Momen Shili."
   }
 }

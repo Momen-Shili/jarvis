@@ -15,6 +15,8 @@ export interface SupervisorInfo {
 
 export interface AppInfo {
   version: string;
+  developer: string;
+  bundled: boolean;
   os: "macos" | "windows" | "other";
   support_dir: string;
   log_dir: string;
