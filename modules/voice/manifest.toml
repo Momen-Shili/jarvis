@@ -1,0 +1,26 @@
+id = "voice"
+name = "Voice"
+description = "Push-to-talk speech input (faster-whisper, runs locally) and spoken replies (macOS say / Windows SAPI)."
+version = "1.0.0"
+default_enabled = false
+platforms = ["macos", "windows"]
+tools = []
+
+[[settings]]
+key = "stt_model"
+type = "enum"
+label = "Speech model size"
+options = ["tiny", "base", "small", "medium"]
+default = "base"
+
+[[settings]]
+key = "tts"
+type = "bool"
+label = "Speak answers"
+default = true
+
+[[settings]]
+key = "language"
+type = "string"
+label = "Language code (empty = auto)"
+default = ""

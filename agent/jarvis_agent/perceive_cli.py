@@ -26,7 +26,16 @@ from datetime import datetime
 from . import accessibility as ax
 from . import perception as P
 
-DEBUG_DIR = os.path.expanduser("~/Library/Logs/Jarvis/debug")
+from .config import LOG_DIR
+
+DEBUG_DIR = str(LOG_DIR / "debug")
+
+
+def _open(path: str) -> None:
+    if sys.platform == "win32":
+        os.startfile(path)  # type: ignore[attr-defined]
+    else:
+        subprocess.run(["open", path])
 
 
 def _status(ok: bool) -> str:
@@ -92,7 +101,7 @@ def cmd_screenshot(a) -> int:
     if not shot.permission_ok:
         print("\n" + P.SCREEN_RECORDING_HELP, file=sys.stderr)
     if a.open:
-        subprocess.run(["open", path])
+        _open(path)
     return 0 if shot.permission_ok else 1
 
 
@@ -161,7 +170,7 @@ def cmd_overlay(a) -> int:
     if not shot.permission_ok:
         print("\n" + P.SCREEN_RECORDING_HELP, file=sys.stderr)
     if a.open:
-        subprocess.run(["open", path])
+        _open(path)
     return 0
 
 

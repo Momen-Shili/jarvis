@@ -1,0 +1,334 @@
+{
+  "$comment": "Jarvis control-center <-> agent protocol. Newline-delimited JSON-RPC 2.0 over the agent's stdin/stdout. Types: string, int, float, bool, any, object; suffix ? = optional; [T] = list of T. Run scripts/gen_protocol.py after editing.",
+  "version": 1,
+  "methods": {
+    "ping": {
+      "params": {},
+      "result": {
+        "pong": "bool",
+        "version": "int"
+      }
+    },
+    "get_state": {
+      "params": {},
+      "result": {
+        "state": "string",
+        "task": "string?",
+        "task_id": "string?",
+        "step": "int",
+        "pending_approval": "object?"
+      }
+    },
+    "start_task": {
+      "params": {
+        "task": "string",
+        "display": "int?"
+      },
+      "result": {
+        "task_id": "string"
+      }
+    },
+    "pause": {
+      "params": {},
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "resume": {
+      "params": {},
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "stop": {
+      "params": {},
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "approve": {
+      "params": {
+        "request_id": "string"
+      },
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "deny": {
+      "params": {
+        "request_id": "string"
+      },
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "get_config": {
+      "params": {},
+      "result": {
+        "config": "object"
+      }
+    },
+    "set_config": {
+      "params": {
+        "patch": "object"
+      },
+      "result": {
+        "config": "object"
+      }
+    },
+    "get_modules": {
+      "params": {},
+      "result": {
+        "modules": "[object]",
+        "enabled": "object",
+        "settings": "object"
+      }
+    },
+    "set_module": {
+      "params": {
+        "id": "string",
+        "enabled": "bool?",
+        "settings": "object?"
+      },
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "get_history": {
+      "params": {
+        "limit": "int?"
+      },
+      "result": {
+        "tasks": "[object]"
+      }
+    },
+    "get_task_log": {
+      "params": {
+        "task_id": "string?",
+        "dir": "string?"
+      },
+      "result": {
+        "events": "[object]"
+      }
+    },
+    "memory_notes": {
+      "params": {},
+      "result": {
+        "notes": "[object]",
+        "prefs": "object"
+      }
+    },
+    "memory_add": {
+      "params": {
+        "text": "string"
+      },
+      "result": {
+        "id": "int"
+      }
+    },
+    "memory_delete": {
+      "params": {
+        "id": "int"
+      },
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "list_models": {
+      "params": {},
+      "result": {
+        "provider": "string",
+        "models": "[string]",
+        "current": "string"
+      }
+    },
+    "check_brain": {
+      "params": {},
+      "result": {
+        "ok": "bool",
+        "message": "string"
+      }
+    },
+    "check_setup": {
+      "params": {},
+      "result": {
+        "os": "string",
+        "checks": "[object]"
+      }
+    },
+    "voice_start": {
+      "params": {},
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "voice_stop": {
+      "params": {
+        "run": "bool?"
+      },
+      "result": {
+        "text": "string"
+      }
+    },
+    "speak": {
+      "params": {
+        "text": "string"
+      },
+      "result": {
+        "ok": "bool"
+      }
+    },
+    "system_info": {
+      "params": {},
+      "result": {
+        "hardware": "object",
+        "recommendation": "object",
+        "ollama": "object",
+        "models": "object"
+      }
+    },
+    "ollama_status": {
+      "params": {},
+      "result": {
+        "installed": "bool",
+        "running": "bool",
+        "version": "string",
+        "models": "[string]",
+        "host": "string"
+      }
+    },
+    "ollama_start": {
+      "params": {},
+      "result": {
+        "ok": "bool",
+        "message": "string"
+      }
+    },
+    "ollama_install": {
+      "params": {},
+      "result": {
+        "started": "bool"
+      }
+    },
+    "pull_model": {
+      "params": {
+        "model": "string"
+      },
+      "result": {
+        "started": "bool"
+      }
+    },
+    "shutdown": {
+      "params": {},
+      "result": {
+        "ok": "bool"
+      }
+    }
+  },
+  "events": {
+    "ready": {
+      "version": "int",
+      "os": "string",
+      "pid": "int"
+    },
+    "state_changed": {
+      "state": "string",
+      "task_id": "string?",
+      "task": "string?"
+    },
+    "observe": {
+      "task_id": "string",
+      "step": "int",
+      "image": "string",
+      "width": "int",
+      "height": "int"
+    },
+    "step": {
+      "task_id": "string",
+      "step": "int",
+      "thought": "string",
+      "actions": "[object]"
+    },
+    "action": {
+      "task_id": "string",
+      "step": "int",
+      "name": "string",
+      "args": "object",
+      "intent": "string"
+    },
+    "action_result": {
+      "task_id": "string",
+      "step": "int",
+      "name": "string",
+      "output": "object?",
+      "error": "string?"
+    },
+    "approval_request": {
+      "request_id": "string",
+      "task_id": "string",
+      "reason": "string",
+      "call": "object"
+    },
+    "approval_resolved": {
+      "request_id": "string",
+      "approved": "bool"
+    },
+    "blocked": {
+      "task_id": "string",
+      "reason": "string",
+      "call": "object"
+    },
+    "planned_cursor_path": {
+      "points": "[any]"
+    },
+    "cost_update": {
+      "task_id": "string",
+      "input_tokens": "int",
+      "output_tokens": "int",
+      "usd": "float"
+    },
+    "waiting": {
+      "task_id": "string",
+      "step": "int",
+      "elapsed": "int"
+    },
+    "human_override": {
+      "task_id": "string"
+    },
+    "notice": {
+      "message": "string"
+    },
+    "error": {
+      "message": "string",
+      "task_id": "string?"
+    },
+    "task_done": {
+      "task_id": "string",
+      "status": "string",
+      "final_text": "string",
+      "steps": "int",
+      "log_dir": "string"
+    },
+    "voice_transcript": {
+      "text": "string"
+    },
+    "pull_progress": {
+      "model": "string",
+      "status": "string",
+      "completed": "int",
+      "total": "int"
+    },
+    "pull_done": {
+      "model": "string",
+      "ok": "bool",
+      "message": "string"
+    },
+    "install_log": {
+      "message": "string"
+    },
+    "install_done": {
+      "ok": "bool",
+      "message": "string"
+    }
+  }
+}

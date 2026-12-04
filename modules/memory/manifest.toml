@@ -1,0 +1,22 @@
+id = "memory"
+name = "Memory"
+description = "Remembers past tasks and your preferences in a local SQLite database and recalls relevant notes for new tasks. Nothing leaves this computer."
+version = "1.0.0"
+default_enabled = true
+platforms = ["macos", "windows"]
+tools = []
+
+[[settings]]
+key = "recall_limit"
+type = "int"
+label = "Notes recalled per task"
+default = 5
+min = 0
+max = 20
+
+[[settings]]
+key = "embedding_model"
+type = "string"
+label = "Ollama embedding model (optional)"
+help = "An embedding model you installed yourself, e.g. nomic-embed-text, for meaning-based recall. Empty = keyword search."
+default = ""

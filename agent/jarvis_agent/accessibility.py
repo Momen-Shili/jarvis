@@ -1,7 +1,8 @@
-"""Accessibility (AX) tree of an app: windows and elements with role, title, value, frame.
+"""Accessibility tree of an app: windows and elements with role, title, value, frame.
 
-Frames are in global points — the same space CGEvent uses — so an element can
-be clicked at ``element.frame.center`` with no conversion.
+macOS: the AX API. Windows: UI Automation (``platform/win_uia.py``), with roles
+mapped to AX names. Frames are in global desktop coordinates — the same space
+the input backend uses — so an element can be clicked at ``element.frame.center``.
 
 Secure text fields (passwords) never have their value read.
 """
@@ -13,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 from .geometry import Rect
+from .platform import IS_WINDOWS
 
 # Roles worth showing to the model / clicking.
 ACTIONABLE_ROLES = {
@@ -183,6 +185,10 @@ class AppInfo:
 
 
 def frontmost_app() -> AppInfo:
+    if IS_WINDOWS:
+        from .platform import win_uia
+
+        return win_uia.frontmost_app()
     import AppKit
 
     a = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
@@ -190,6 +196,10 @@ def frontmost_app() -> AppInfo:
 
 
 def find_app(bundle_or_name: str) -> AppInfo:
+    if IS_WINDOWS:
+        from .platform import win_uia
+
+        return win_uia.find_app(bundle_or_name)
     import AppKit
 
     for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications():
@@ -199,6 +209,10 @@ def find_app(bundle_or_name: str) -> AppInfo:
 
 
 def focused_window_frame() -> Rect | None:
+    if IS_WINDOWS:
+        from .platform import win_uia
+
+        return win_uia.focused_window_frame()
     AS = _AS()
     app = AS.AXUIElementCreateApplication(frontmost_app().pid)
     win = _attr(app, "AXFocusedWindow")
@@ -215,6 +229,11 @@ def app_tree(
     include_menubar: bool = False,
 ) -> AppTree:
     """Read the AX tree of ``app`` (default: frontmost app)."""
+    if IS_WINDOWS:
+        from .platform import win_uia
+
+        return win_uia.app_tree(app, max_depth=max_depth, max_nodes=max_nodes, timeout=timeout,
+                                focused_window_only=focused_window_only, include_menubar=include_menubar)
     AS = _AS()
     if not AS.AXIsProcessTrusted():
         raise AccessibilityError("Accessibility permission missing for this process")
@@ -272,5 +291,9 @@ def app_tree(
 
 def press(element: UIElement) -> bool:
     """Perform AXPress on an element (no cursor movement). Returns success."""
+    if IS_WINDOWS:
+        from .platform import win_uia
+
+        return win_uia.press(element)
     AS = _AS()
     return AS.AXUIElementPerformAction(element.ref, "AXPress") == 0

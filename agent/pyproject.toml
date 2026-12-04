@@ -1,19 +1,33 @@
 [project]
 name = "jarvis-agent"
 version = "0.1.0"
-description = "Jarvis: personal macOS AI agent (worker process)"
+description = "Jarvis: personal AI agent that operates macOS / Windows like a human (worker process)"
+authors = [{ name = "Momen Shili" }]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "pyobjc-framework-Quartz>=10.3",
-    "pyobjc-framework-ApplicationServices>=10.3",
     "pillow>=13.0.0",
-    "pyobjc-framework-cocoa>=13.1",
+    "langgraph>=1.2",
+    "google-genai>=3.7",
+    # macOS
+    "pyobjc-framework-Quartz>=10.3; sys_platform == 'darwin'",
+    "pyobjc-framework-ApplicationServices>=10.3; sys_platform == 'darwin'",
+    "pyobjc-framework-cocoa>=13.1; sys_platform == 'darwin'",
+    # Windows
+    "mss>=10.0; sys_platform == 'win32'",
+    "uiautomation>=2.0.20; sys_platform == 'win32'",
+    "comtypes>=1.4; sys_platform == 'win32'",
 ]
+
+[project.optional-dependencies]
+# Push-to-talk speech input. faster-whisper downloads the chosen Whisper model on first use.
+voice = ["faster-whisper>=1.1", "sounddevice>=0.5", "numpy>=2.0"]
 
 [project.scripts]
 jarvis = "jarvis_agent.main:main"
 jarvis-demo = "jarvis_agent.demo:main"
 jarvis-perceive = "jarvis_agent.perceive_cli:main"
+jarvis-server = "jarvis_agent.server:main"
+jarvis-bench = "jarvis_agent.bench:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

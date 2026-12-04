@@ -1,0 +1,14 @@
+id = "custom-instructions"
+name = "Custom instructions"
+description = "Extra standing instructions added to every task (e.g. preferred browser, language, naming conventions)."
+version = "1.0.0"
+default_enabled = false
+platforms = ["macos", "windows"]
+tools = []
+prompt_setting = "instructions"
+
+[[settings]]
+key = "instructions"
+type = "text"
+label = "Instructions"
+default = ""

@@ -1,7 +1,8 @@
-"""Human-like mouse and keyboard control through Quartz CGEvent.
+"""Human-like mouse and keyboard control (macOS: Quartz CGEvent, Windows: SendInput).
 
-All coordinates are macOS *global display coordinates in points* (origin at the
-top-left of the main display, y grows downward), which is what CGEvent uses.
+All coordinates are *global desktop coordinates* (origin at the top-left of the
+primary display, y grows downward): points on macOS, physical pixels on Windows
+(Jarvis is per-monitor DPI aware there). Secondary displays may be negative.
 Conversion from screenshot / model coordinates lives in ``perception.py``.
 
 Design:
@@ -19,6 +20,7 @@ Design:
 from __future__ import annotations
 
 import math
+import sys
 import random
 import threading
 import time
@@ -28,6 +30,7 @@ from typing import Callable, Iterable, Protocol, Sequence
 from .geometry import Rect, clamp_to_displays
 
 JARVIS_EVENT_TAG = 0x4A41_5256  # "JARV"
+IS_WINDOWS = sys.platform == "win32"
 
 Point = tuple[float, float]
 
@@ -134,33 +137,36 @@ def plan_path(
 
 
 # --------------------------------------------------------------------------- #
-# Keyboard tables
+# Keyboard: platform-neutral key names
 # --------------------------------------------------------------------------- #
 
-# ANSI virtual key codes (HIToolbox/Events.h).
-KEYCODES: dict[str, int] = {
-    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8,
-    "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
-    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25,
-    "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33,
-    "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42,
-    ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
-    "return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51,
-    "backspace": 51, "escape": 53, "esc": 53, "forwarddelete": 117,
-    "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
-    "left": 123, "right": 124, "down": 125, "up": 126,
-    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98,
-    "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+# Names the rest of Jarvis uses. Each backend maps them to its own key codes.
+KEY_NAMES: set[str] = set(
+    "abcdefghijklmnopqrstuvwxyz0123456789"
+) | {
+    "=", "-", "]", "[", "'", ";", "\\", ",", "/", ".", "`",
+    "return", "tab", "space", "backspace", "escape", "forwarddelete",
+    "home", "end", "pageup", "pagedown", "left", "right", "down", "up",
+    *(f"f{i}" for i in range(1, 13)),
 }
+KEY_ALIASES_BASIC = {"enter": "return", "delete": "backspace", "esc": "escape"}
 
-# modifier name -> (keycode, CGEventFlags mask)
-MODIFIERS: dict[str, tuple[int, int]] = {
-    "cmd": (55, 0x100000), "command": (55, 0x100000),
-    "shift": (56, 0x020000),
-    "alt": (58, 0x080000), "option": (58, 0x080000), "opt": (58, 0x080000),
-    "ctrl": (59, 0x040000), "control": (59, 0x040000),
-    "fn": (63, 0x800000),
+# Modifier names. "cmd" is Command on macOS and Ctrl on Windows (what users mean
+# by "cmd+c"); "win" is the Windows key (Command on macOS).
+MODIFIER_NAMES = {"cmd", "shift", "alt", "ctrl", "fn", "win"}
+MODIFIER_ALIASES = {
+    "command": "cmd", "option": "alt", "opt": "alt", "control": "ctrl",
+    "meta": "win", "super": "win", "windows": "win",
 }
+MODIFIER_ORDER = ["ctrl", "alt", "shift", "cmd", "win", "fn"]
+
+
+def canonical_key(name: str) -> str:
+    k = name.strip().lower()
+    k = MODIFIER_ALIASES.get(k, KEY_ALIASES_BASIC.get(k, k))
+    if k in KEY_NAMES or k in MODIFIER_NAMES:
+        return k
+    raise ValueError(f"unknown key {name!r}")
 
 
 def parse_combo(combo: str) -> tuple[list[str], str]:
@@ -169,12 +175,17 @@ def parse_combo(combo: str) -> tuple[list[str], str]:
     if not parts:
         raise ValueError("empty key combo")
     *mods, key = parts
+    out_mods = []
     for m in mods:
-        if m not in MODIFIERS:
+        cm = MODIFIER_ALIASES.get(m, m)
+        if cm not in MODIFIER_NAMES:
             raise ValueError(f"unknown modifier {m!r} in {combo!r}")
-    if key not in KEYCODES and key not in MODIFIERS:
-        raise ValueError(f"unknown key {key!r} in {combo!r}")
-    return mods, key
+        out_mods.append(cm)
+    try:
+        key = canonical_key(key)
+    except ValueError:
+        raise ValueError(f"unknown key {key!r} in {combo!r}") from None
+    return out_mods, key
 
 
 # --------------------------------------------------------------------------- #
@@ -188,13 +199,42 @@ class Backend(Protocol):
     def cursor_position(self) -> Point: ...
     def display_rects(self) -> list[Rect]: ...
     def mouse(self, kind: MouseKind, x: float, y: float, button: str, clicks: int) -> None: ...
-    def key(self, keycode: int, down: bool, flags: int) -> None: ...
+    def key(self, name: str, down: bool, mods: frozenset[str]) -> None: ...
     def unicode_char(self, ch: str, down: bool) -> None: ...
     def scroll(self, dx: int, dy: int) -> None: ...
 
 
+# ANSI virtual key codes (HIToolbox/Events.h).
+MAC_KEYCODES: dict[str, int] = {
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8,
+    "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25,
+    "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33,
+    "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42,
+    ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
+    "return": 36, "tab": 48, "space": 49, "backspace": 51, "escape": 53,
+    "forwarddelete": 117, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+    "left": 123, "right": 124, "down": 125, "up": 126,
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98,
+    "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+}
+# modifier name -> (keycode, CGEventFlags mask). On macOS "win" is Command too.
+MAC_MODIFIERS: dict[str, tuple[int, int]] = {
+    "cmd": (55, 0x100000), "win": (55, 0x100000), "shift": (56, 0x020000),
+    "alt": (58, 0x080000), "ctrl": (59, 0x040000), "fn": (63, 0x800000),
+}
+KEYCODES = MAC_KEYCODES  # backwards-compatible name
+
+
+def mac_flags(mods: frozenset[str]) -> int:
+    flags = 0
+    for m in mods:
+        flags |= MAC_MODIFIERS[m][1]
+    return flags
+
+
 class QuartzBackend:
-    """Posts real CGEvents. Requires Accessibility permission."""
+    """Posts real CGEvents (macOS). Requires Accessibility permission."""
 
     def __init__(self) -> None:
         import Quartz  # imported lazily so pure helpers work without pyobjc
@@ -220,23 +260,23 @@ class QuartzBackend:
 
     def mouse(self, kind: MouseKind, x: float, y: float, button: str, clicks: int) -> None:
         Q = self.Q
-        right = button == "right"
-        types = {
-            "move": Q.kCGEventMouseMoved,
-            "down": Q.kCGEventRightMouseDown if right else Q.kCGEventLeftMouseDown,
-            "up": Q.kCGEventRightMouseUp if right else Q.kCGEventLeftMouseUp,
-            "drag": Q.kCGEventRightMouseDragged if right else Q.kCGEventLeftMouseDragged,
+        table = {
+            "left": (Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp, Q.kCGEventLeftMouseDragged, Q.kCGMouseButtonLeft),
+            "right": (Q.kCGEventRightMouseDown, Q.kCGEventRightMouseUp, Q.kCGEventRightMouseDragged, Q.kCGMouseButtonRight),
+            "middle": (Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp, Q.kCGEventOtherMouseDragged, Q.kCGMouseButtonCenter),
         }
-        btn = Q.kCGMouseButtonRight if right else Q.kCGMouseButtonLeft
+        down, up, drag, btn = table.get(button, table["left"])
+        types = {"move": Q.kCGEventMouseMoved, "down": down, "up": up, "drag": drag}
         ev = Q.CGEventCreateMouseEvent(self.source, types[kind], (x, y), btn)
         if kind in ("down", "up"):
             Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventClickState, clicks)
         self._post(ev)
 
-    def key(self, keycode: int, down: bool, flags: int) -> None:
+    def key(self, name: str, down: bool, mods: frozenset[str]) -> None:
         Q = self.Q
-        ev = Q.CGEventCreateKeyboardEvent(self.source, keycode, down)
-        Q.CGEventSetFlags(ev, flags)
+        code = MAC_MODIFIERS[name][0] if name in MAC_MODIFIERS else MAC_KEYCODES[name]
+        ev = Q.CGEventCreateKeyboardEvent(self.source, code, down)
+        Q.CGEventSetFlags(ev, mac_flags(mods))
         self._post(ev)
 
     def unicode_char(self, ch: str, down: bool) -> None:
@@ -252,13 +292,22 @@ class QuartzBackend:
         self._post(ev)
 
 
+def default_backend() -> Backend:
+    if IS_WINDOWS:
+        from .platform.windows import Win32Backend
+
+        return Win32Backend()
+    return QuartzBackend()
+
+
 def accessibility_trusted(prompt: bool = False) -> bool:
-    """True if this process (or its responsible app) has Accessibility access."""
+    """macOS: True if this process has Accessibility access. Always True on Windows."""
+    if IS_WINDOWS:
+        return True
     import ApplicationServices as AS
 
     if prompt:
-        opts = {AS.kAXTrustedCheckOptionPrompt: True}
-        return bool(AS.AXIsProcessTrustedWithOptions(opts))
+        return bool(AS.AXIsProcessTrustedWithOptions({AS.kAXTrustedCheckOptionPrompt: True}))
     return bool(AS.AXIsProcessTrusted())
 
 
@@ -268,7 +317,11 @@ def accessibility_trusted(prompt: bool = False) -> bool:
 
 
 class Cancelled(Exception):
-    """Raised when an action is interrupted through ``Hands.cancel``."""
+    """Raised when an action is stopped through ``Hands.cancel``."""
+
+
+class Interrupted(Cancelled):
+    """Raised when the user took over the mouse/keyboard (``Hands.interrupt``)."""
 
 
 class Hands:
@@ -281,14 +334,17 @@ class Hands:
         sleep: Callable[[float], None] = time.sleep,
         on_planned_path: Callable[[list[Point]], None] | None = None,
     ) -> None:
-        self.backend = backend or QuartzBackend()
+        self.backend = backend or default_backend()
         self.speed = speed
         self.rng = rng or random.Random()
         self.sleep = sleep
         self.on_planned_path = on_planned_path
         self.cancel = threading.Event()
+        self.interrupt = threading.Event()  # set by the human-override monitor
+        self.busy = threading.Event()  # set while Jarvis is generating input
+        self.expected_cursor: Point | None = None  # where Jarvis last put the cursor
         self._held_buttons: set[str] = set()
-        self._held_keys: dict[int, int] = {}  # keycode -> flags it was pressed with
+        self._held_keys: set[str] = set()
         self._rects: list[Rect] | None = None
 
     # ---- helpers -------------------------------------------------------- #
@@ -297,6 +353,9 @@ class Hands:
         if self.cancel.is_set():
             self.release_all()
             raise Cancelled()
+        if self.interrupt.is_set():
+            self.release_all()
+            raise Interrupted()
 
     def _pause(self, seconds: float) -> None:
         # Sleep in small slices so cancellation is responsive.
@@ -331,6 +390,7 @@ class Hands:
         return self.backend.cursor_position()
 
     def move_to(self, x: float, y: float) -> None:
+        self._check()
         target = self._clamp((x, y))
         start = self.backend.cursor_position()
         path = plan_path(start, target, speed=self.speed, rng=self.rng)
@@ -339,11 +399,16 @@ class Hands:
         held = next(iter(self._held_buttons), None)
         kind = "drag" if held else "move"
         t_prev = 0.0
-        for p in path:
-            self._pause(p.t - t_prev)
-            t_prev = p.t
-            px, py = self._clamp((p.x, p.y))
-            self.backend.mouse(kind, px, py, held or "left", 0)
+        self.busy.set()
+        try:
+            for p in path:
+                self._pause(p.t - t_prev)
+                t_prev = p.t
+                px, py = self._clamp((p.x, p.y))
+                self.backend.mouse(kind, px, py, held or "left", 0)
+                self.expected_cursor = (px, py)
+        finally:
+            self.busy.clear()
 
     def mouse_down(self, button: str = "left", clicks: int = 1) -> None:
         self._check()
@@ -396,32 +461,41 @@ class Hands:
 
     # ---- keyboard ------------------------------------------------------- #
 
-    def _key(self, keycode: int, down: bool, flags: int) -> None:
+    def _mods(self) -> frozenset[str]:
+        return frozenset(k for k in self._held_keys if k in MODIFIER_NAMES)
+
+    def _key(self, name: str, down: bool) -> None:
         if down:
-            self._held_keys[keycode] = flags
+            self._held_keys.add(name)
+            mods = self._mods()
         else:
-            self._held_keys.pop(keycode, None)
-        self.backend.key(keycode, down, flags)
+            self._held_keys.discard(name)
+            mods = self._mods()
+        self.backend.key(name, down, mods)
 
     def key_combo(self, combo: str) -> None:
+        self._check()
         mods, key = parse_combo(combo)
-        flags = 0
-        pressed: list[tuple[int, int]] = []
+        pressed: list[str] = []
         try:
             for m in mods:
-                code, mask = MODIFIERS[m]
-                flags |= mask
-                self._key(code, True, flags)
-                pressed.append((code, mask))
+                self._key(m, True)
+                pressed.append(m)
                 self._pause(self._jitter(0.03))
-            code = KEYCODES[key] if key in KEYCODES else MODIFIERS[key][0]
-            self._key(code, True, flags)
+            self._key(key, True)
             self._pause(self._jitter(0.05))
-            self._key(code, False, flags)
+            self._key(key, False)
         finally:
-            for code, mask in reversed(pressed):
-                flags &= ~mask
-                self._key(code, False, flags)
+            for m in reversed(pressed):
+                self._key(m, False)
+
+    def key_down(self, key: str) -> None:
+        """Hold a key (e.g. 'shift'). Held keys are released by release_all()."""
+        self._check()
+        self._key(canonical_key(key), True)
+
+    def key_up(self, key: str) -> None:
+        self._key(canonical_key(key), False)
 
     def press(self, key: str) -> None:
         self.key_combo(key)
@@ -430,29 +504,33 @@ class Hands:
         """Type text one character at a time with human-ish jitter."""
         cps *= SPEED_FACTORS.get(self.speed, 1.0)
         base = 1.0 / cps
-        for ch in text:
-            self._check()
-            if ch == "\n":
-                self._key(KEYCODES["return"], True, 0)
-                self._key(KEYCODES["return"], False, 0)
-            elif ch == "\t":
-                self._key(KEYCODES["tab"], True, 0)
-                self._key(KEYCODES["tab"], False, 0)
-            else:
-                self.backend.unicode_char(ch, True)
-                self.backend.unicode_char(ch, False)
-            delay = self._jitter(base, 0.45)
-            if ch in " .,;:!?\n":
-                delay += self._jitter(base * 0.6)
-            self._pause(delay)
+        self.busy.set()
+        try:
+            for ch in text:
+                self._check()
+                if ch == "\n":
+                    self._key("return", True)
+                    self._key("return", False)
+                elif ch == "\t":
+                    self._key("tab", True)
+                    self._key("tab", False)
+                else:
+                    self.backend.unicode_char(ch, True)
+                    self.backend.unicode_char(ch, False)
+                delay = self._jitter(base, 0.45)
+                if ch in " .,;:!?\n":
+                    delay += self._jitter(base * 0.6)
+                self._pause(delay)
+        finally:
+            self.busy.clear()
 
     # ---- safety --------------------------------------------------------- #
 
     def release_all(self) -> None:
         """Lift every key and mouse button we pressed. Never raises."""
-        for code in list(self._held_keys):
+        for name in sorted(self._held_keys, key=lambda k: k in MODIFIER_NAMES):  # keys first, then modifiers
             try:
-                self.backend.key(code, False, 0)
+                self.backend.key(name, False, frozenset())
             except Exception:
                 pass
         self._held_keys.clear()

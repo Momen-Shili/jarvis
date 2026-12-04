@@ -32,8 +32,8 @@ class FakeBackend:
             self.pos = (x, y)
         self.events.append(("mouse", kind, round(x), round(y), button, clicks))
 
-    def key(self, keycode, down, flags):
-        self.events.append(("key", keycode, down, flags))
+    def key(self, name, down, mods):
+        self.events.append(("key", name, down, frozenset(mods)))
 
     def unicode_char(self, ch, down):
         self.events.append(("char", ch, down))
@@ -168,16 +168,58 @@ def test_key_combo_order_and_flags():
     hands, be = make_hands()
     hands.key_combo("cmd+shift+t")
     keys = [(e[1], e[2], e[3]) for e in be.events]
-    cmd, shift = 0x100000, 0x020000
+    F = frozenset
     assert keys == [
-        (55, True, cmd),
-        (56, True, cmd | shift),
-        (17, True, cmd | shift),
-        (17, False, cmd | shift),
-        (56, False, cmd),
-        (55, False, 0),
+        ("cmd", True, F({"cmd"})),
+        ("shift", True, F({"cmd", "shift"})),
+        ("t", True, F({"cmd", "shift"})),
+        ("t", False, F({"cmd", "shift"})),
+        ("shift", False, F({"cmd"})),
+        ("cmd", False, F()),
     ]
     assert not hands._held_keys
+
+
+def test_mac_key_mapping():
+    from jarvis_agent.actions import MAC_KEYCODES, MAC_MODIFIERS, KEY_NAMES, mac_flags
+
+    assert KEY_NAMES <= set(MAC_KEYCODES)
+    assert MAC_KEYCODES["t"] == 17 and MAC_MODIFIERS["cmd"][0] == 55
+    assert mac_flags(frozenset({"cmd", "shift"})) == 0x100000 | 0x020000
+
+
+def test_windows_key_mapping():
+    from jarvis_agent.actions import KEY_NAMES, MODIFIER_NAMES
+    from jarvis_agent.platform.win_keys import VK, modifier_vk
+
+    assert KEY_NAMES <= set(VK)
+    assert modifier_vk("cmd") == 0xA2  # Ctrl is the shortcut key on Windows
+    assert modifier_vk("win") == 0x5B
+    assert {modifier_vk(m) for m in MODIFIER_NAMES - {"fn"}} == {0xA2, 0xA4, 0xA0, 0x5B}
+
+
+def test_release_all_lifts_held_keys_and_buttons():
+    hands, be = make_hands()
+    hands.key_down("shift")
+    hands.key_down("a")
+    hands.mouse_down("left")
+    be.events.clear()
+    hands.release_all()
+    assert be.events[0] == ("key", "a", False, frozenset())
+    assert be.events[1] == ("key", "shift", False, frozenset())
+    assert be.events[2][:2] == ("mouse", "up")
+    assert not hands._held_keys and not hands._held_buttons
+
+
+def test_interrupt_raises_and_releases():
+    from jarvis_agent.actions import Interrupted
+
+    hands, be = make_hands()
+    hands.key_down("shift")
+    hands.interrupt.set()
+    with pytest.raises(Interrupted):
+        hands.move_to(500, 500)
+    assert ("key", "shift", False, frozenset()) in be.events
 
 
 def test_parse_combo_errors():
@@ -194,7 +236,7 @@ def test_type_text_unicode_and_newline():
     assert be.events == [
         ("char", "h", True), ("char", "h", False),
         ("char", "é", True), ("char", "é", False),
-        ("key", 36, True, 0), ("key", 36, False, 0),
+        ("key", "return", True, frozenset()), ("key", "return", False, frozenset()),
     ]
 
 
